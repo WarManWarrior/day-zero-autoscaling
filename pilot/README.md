@@ -79,8 +79,9 @@ load, a 2 s start delay and made-up costs. Their numbers say nothing about which
 - `hpa_rate`: only its Prometheus query was checked, and it read the planned rate. KEDA couldn't be installed there.
 - `measure_costs.py`: it finds all four routes and starts CloudForge's sandbox, which stopped because it needs cgroup v2.
   It hasn't completed a measurement.
-- `k3d.yaml` was not used, because k3d's images couldn't be downloaded there.
 - `python -m pytest tests` covers the autoscalers' decisions and the success rule. It needs `pytest`, `prophet` and
   `kubernetes`.
 
-So the first jobs on the lab machine are the k3d cluster, `hpa_rate` with KEDA, and one cost measurement.
+On the lab machine, with the real k3d cluster and KEDA 2.20.2, pods took 14 s to become ready, and a full 10-minute `hpa_rate`
+run at 60 requests/s completed: 34,000 requests, none failed or dropped, and KEDA read 57 to 61 requests/s. This too is a
+set-up check, with a placeholder target.

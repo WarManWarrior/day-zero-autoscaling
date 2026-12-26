@@ -1,0 +1,151 @@
+# Handover
+
+What someone needs to take this project over. Last updated 27 December 2026 (India time).
+
+## In short
+Autoscalers that forecast need a service's history. A new service has none, and a release that makes requests costlier
+makes the old history misleading. This project tests whether measuring each request's CPU cost **before** release lets an
+autoscaler work well from the first minutes.
+
+The base paper is Ahmad et al., *Journal of Systems & Software* 225 (2025) 112390,
+[doi 10.1016/j.jss.2025.112390](https://doi.org/10.1016/j.jss.2025.112390).
+
+**State:** the pilot is built. No pilot run has been judged, so nothing here shows that the method is better. Check
+`pilot/runs/` and the newest pull requests for anything later than this file.
+
+## Where things are
+| Path | Contents |
+| --- | --- |
+| `docs/PLAN.md` | Research question, design, the fixed success rule, next steps |
+| `docs/BASE_PAPER.md` | The base paper's method, experiment, results and gaps |
+| `docs/FINDINGS.md` | What is known about CloudForge, including its weaknesses |
+| `pilot/README.md` | How to set up and run the pilot, and what has been checked |
+| `pilot/controllers/` | The autoscalers written for this project |
+| `pilot/campaign.py` | Runs every stage of the pilot unattended |
+| `prior/` | Earlier simulations. Not evidence |
+| `CLAUDE.md` | The research rules |
+
+Documents outside the repository (these need access from the owner):
+- [Pilot protocol](https://claude.ai/artifact/E7oqecjgSoDxzREgDFe45V): the reasoning behind the design
+- [Comparison with the base paper and 20 journal papers](https://claude.ai/artifact/QAeLFiKzUnomaQckL8ZfAk), including an
+  architecture comparison
+- [Check of whether the idea is already published](https://claude.ai/artifact/5NPN288f1E32qRAP7Anuqq)
+- [Test of the base paper's published code](https://claude.ai/artifact/EnP6xvPgLNH2xUgWdgw9Wr)
+
+## Architecture of the pilot
+```mermaid
+flowchart LR
+  subgraph before[Before release]
+    SB[CloudForge sandbox<br/>runs each route 5 times] --> C[costs/v1.json, v2.json<br/>CPU-seconds per request]
+  end
+  subgraph load[Load processors 10-13]
+    K6[k6<br/>planned request rate]
+    DZ[ours / reactive_costs<br/>day_zero.py]
+    PR[prophet<br/>prophet_scaler.py]
+  end
+  subgraph cluster[k3d cluster, processors 0-9]
+    HA[HAProxy<br/>counts arrivals per route] --> APP[App pods, 1 to 12<br/>0.5 CPU each]
+    MS[metrics-server<br/>pod CPU, about 15 s] 
+    PM[Prometheus and KEDA]
+    HPA[Kubernetes HPA]
+    APP --> MS
+    HA --> PM --> HPA
+    MS --> HPA
+  end
+  K6 --> HA
+  C --> DZ
+  HA -- every 5 s --> DZ
+  MS --> PR
+  DZ -- sets pod count --> APP
+  PR -- sets pod count --> APP
+  HPA -- sets pod count --> APP
+  APP -- pod states, every second --> REC[recorder.py]
+  K6 -- planned rate --> J[judge.py]
+  REC --> J
+  CAP[Fixed-pod load tests<br/>capacity.json] --> J
+```
+Only one autoscaler runs at a time. The judge uses the planned rate, the pod states and separate load tests. It uses no
+autoscaler's own readings.
+
+### Our method (`day_zero.py`)
+Every 5 seconds:
+1. Read HAProxy's count of arriving requests for each route, including those still queued.
+2. Demand in cores = sum over routes of arrival rate x measured CPU-seconds per request.
+3. If demand rose by more than 15% of its current level since the last reading, project that growth over the pod start-up
+   time plus 5 s. Otherwise use demand as it is.
+4. Pods = demand / (cores a pod can use x fill target), within shared limits: 1 to 12 pods, no change within 10%, and 60 s
+   before removing any.
+5. Update the start-up time as real pods become ready.
+
+At a release it loads the new version's costs and re-prices the previous reading, so a costlier release is not mistaken for
+growing traffic.
+
+`reactive_costs` is the same program without step 3. The difference between the two is the value of the forecast.
+
+### What it is compared with
+- **HPA on CPU:** the Kubernetes default approach.
+- **HPA on request rate:** the toughest simple competitor. Its target is tuned on v1 and kept after the release.
+- **Prophet:** forecasts total CPU use, recreated from the base paper's text. It is **not** ProSmart HPA, whose published code
+  did not run in our test and has no licence. It leaves out ProSmart's sharing of capacity between services.
+
+### How the method differs from the base paper
+| | Base paper (ProSmart HPA) | This project |
+| --- | --- | --- |
+| Signal | CPU use, which stops rising when pods are full | Arriving requests x measured cost |
+| Needs | Data from the service already running | A sandbox measurement before release |
+| Forecast | Prophet, 22 trained models | Short projection of current growth |
+| After a costlier release | Paper does not discuss it | Loads costs measured for the new version |
+| Several services | Yes, and shares capacity between them | One service only |
+| Tested on | AWS, 11 services | Local cluster, one synthetic app |
+
+## Closest prior work
+- **Ursa** (HPCA 2024, [arXiv 2401.02920](https://arxiv.org/abs/2401.02920)) is the closest. It profiles services before
+  managing them, re-profiles only the ones that changed, and then scales reactively. It is a conference paper, so it is
+  outside the set of 20 journal papers, but the paper must cite it.
+- Neither the base paper nor any of the 20 journal papers was found to test this combination at first launch and after a
+  costlier release. That came from a targeted search, not a systematic review.
+- CEMA, Cdascaler, μOpt and Osman et al. were read only as abstracts. So was DeepScaling's journal version, whose details
+  come from the 2022 conference version. Read them in full before citing details.
+
+## How a result is decided
+The rule was confirmed on 26 December 2026, before any run, and is written in `docs/PLAN.md`. In both situations (first launch
+and a costlier release), our method must be short of capacity for at least 30% and 10 seconds less than the best
+competitor, use at most 10% more CPU, and win all 5 paired runs. `pilot/judge.py` applies it. Do not change the rule, the
+analysis or the tuned settings after seeing results. A miss is reported as a miss, and any redesign is a new, separately
+labelled round.
+
+## Running it
+Follow `pilot/README.md`. `campaign.py` then does the load tests, sandbox costs, interference and noise checks, Prophet's
+history, tuning, the settings commit and the 50 pilot runs. It can be restarted, never repeats a finished run, and stops
+with a line starting `STOPPED` if a check fails. Expect roughly 28 hours of machine time.
+
+A finished run's folder holds the planned load, pod states, CPU readings, queue and latency over time, the autoscaler's
+decisions, its settings, and versions. Broken runs are kept in `pilot/discarded/`.
+
+The test machine has 16 processor threads and 16 GB of memory. Docker needs 14 processors and about 11 GB. CloudForge's
+sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's Windows endpoint.
+
+## Known limits
+- One synthetic app, one computer, one start-up time (about 15 s) and one load shape.
+- On Windows, keeping the load generator off the cluster's processors works only partly. `campaign.py` measures the effect.
+- The forecast covers only about the first 33 s of a steady ramp. Its 15% threshold was chosen with a simulation.
+- Route costs are never corrected from live traffic. If the sandbox is wrong, so is the scaling.
+- CPU readings arrive about every 15 s, which handicaps the two CPU-based autoscalers. That is how Kubernetes works, and
+  the paper should say so.
+- A pilot pass supports going on to the main study. It does not support a claim in the paper.
+
+## Decisions so far
+| Decision | Why |
+| --- | --- |
+| Do the study here; add the method to CloudForge only once there are results | Keeps CloudForge stable |
+| Recreate Prophet from the paper instead of using its code | The code did not run and has no licence |
+| Add `reactive_costs` | Separates the value of measuring from the value of forecasting |
+| Keep the 15% growth rule over 5 s | Longer windows used more CPU for no gain in simulation |
+| Give up on a queued request after 1 s | Otherwise a slow autoscaler exhausts the load generator and its run is discarded |
+
+## What comes next
+1. Finish the pilot and apply the rule.
+2. If it passes: the main study in `docs/PLAN.md`, with at least 10 runs per case, a realistic multi-service app, more
+   start-up times, and Smart HPA. Claiming to beat ProSmart HPA needs several services, a recreated sharing step and the
+   base paper's own CPU measures.
+3. If it misses: explain why, change the method, and run a new round.

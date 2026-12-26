@@ -10,6 +10,7 @@ Experiments and paper on proactive autoscaling for services that have no usage h
 | Path | Contents |
 | --- | --- |
 | [`docs/PLAN.md`](docs/PLAN.md) | Research question, experiment design, success rule and next steps |
+| [`docs/HANDOVER.md`](docs/HANDOVER.md) | Everything needed to take the project over: architecture, decisions, limits |
 | [`docs/BASE_PAPER.md`](docs/BASE_PAPER.md) | What the base paper does, measures and leaves open |
 | [`docs/FINDINGS.md`](docs/FINDINGS.md) | What is known about CloudForge, including its weaknesses |
 | [`pilot/`](pilot/README.md) | The pilot: five autoscalers, test app, load, recorder and judging script, with set-up steps |
