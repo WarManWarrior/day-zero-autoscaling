@@ -4,8 +4,9 @@ Hussain Ahmad, Christoph Treude, Markus Wagner, Claudia Szabo. *Towards resource
 proactive auto-scaling for microservice architectures.* Journal of Systems & Software 225 (2025) 112390.
 https://doi.org/10.1016/j.jss.2025.112390
 
-The paper links its code: https://github.com/HussainAhmad05/ProSmart_HPA. Not yet opened. Check that it runs,
-and check its licence, before reusing it. Notes below come from the paper's text; the figures were not examined.
+The paper links its code: https://github.com/HussainAhmad05/ProSmart_HPA. Checked on
+2026-12-26 at commit 49a45c3: it did not run in our test and has no licence, so do not reuse it.
+Notes below come from the paper's text; the figures were not examined.
 
 ## Method
 - **Smart HPA** (reactive). Each microservice has a manager using the Kubernetes rule

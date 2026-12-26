@@ -42,9 +42,21 @@ Report confidence intervals and paired tests with correction for multiple compar
 
 Keep the load generator off the cluster's CPU cores, and record noise with repeated identical runs.
 
-## Proposed pilot success rule (confirm before the first run)
-At least 30% less time short of capacity than the best competitor, with no more than 10% extra CPU allocated.
-If it misses, change the idea before the main study.
+## Pilot success rule (confirmed by the project owner on 2026-12-26, before any run)
+At first launch **and** after the costlier release, our method must meet all three conditions against the best
+competitor, meaning whichever of HPA on CPU, HPA on request rate and Prophet has the lowest average time short:
+
+1. At least 30% less time short of capacity, and at least 10 seconds less.
+2. No more than 10% extra CPU allocated over the 10 measured minutes.
+3. Less time short in all 5 paired runs.
+
+If a situation misses but shows at least 15% and 10 seconds less time short, with no more than 20% extra CPU, every
+autoscaler gets 5 more seeds, once. The final test is then the same, with 9 wins out of 10. Anything else is a fail, and
+the idea changes before the main study. `pilot/judge.py` applies this rule. Five runs support a go or no-go decision,
+not a claim in the paper.
+
+The pilot also runs our costs without the forecast (`reactive_costs`), to separate what measuring adds from what
+forecasting adds. It is reported and does not count in the rule.
 
 ## Related work to read first
 Found by a few searches, not a systematic review. Check every entry before citing it.
@@ -58,8 +70,7 @@ Found by a few searches, not a systematic review. Check every entry before citin
 - Smart HPA, arXiv 2403.07909
 
 ## Next steps
-1. Read the closest paper above and confirm the gap is still open.
-2. Try to run the base paper's published code.
-3. Check the lab machine: CPU cores, memory, Docker, k3d.
-4. Choose the pilot app and make a second, costlier version.
-5. Confirm the success rule, then run the pilot.
+1. On the lab machine, install KEDA and pass the set-up checks in `pilot/README.md`.
+2. Load-test both app versions, set v2's rule count and the peak rate, and measure both versions' costs in the sandbox.
+3. Tune every autoscaler on seeds 101 and 102, then commit the settings.
+4. Run the noise tests, then the pilot, then `judge.py`.
