@@ -1,0 +1,46 @@
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import campaign
+
+
+@pytest.mark.parametrize(("limit", "guess"), [(350, 350), (350, 900), (1400, 350), (90, 350)])
+def test_search_finds_the_highest_rate_within_5_percent(limit, guess):
+    found = campaign.search(lambda rate, repeat: rate <= limit, guess)
+    assert limit / 1.05 - 1 <= found <= limit
+
+
+def test_search_drops_a_rate_that_fails_its_repeat():
+    assert campaign.search(lambda rate, repeat: rate <= (350 if repeat == 1 else 300), 340) <= 300
+
+
+def test_choose_follows_the_tuning_rule():
+    assert campaign.choose([("a", 40, 1.2), ("b", 20, 1.3), ("c", 10, 1.4)]) == "b"      # c uses too much CPU
+    assert campaign.choose([("a", 24, 1.1), ("b", 20, 1.3)]) == "a"                      # tie within 5 s: less CPU
+    assert campaign.choose([("a", 24, 1.5), ("b", 20, 1.6)]) == "a"                      # none fits: least CPU
+
+
+def test_settings_match_the_autoscaler_files(monkeypatch):
+    root = Path(campaign.__file__).parent
+    monkeypatch.setattr(Path, "write_text", lambda self, text: None)
+    for arm, (pattern, file, values) in campaign.settings({"capacity": {"v1": {"1": 350}}}).items():
+        campaign.edit(root / "autoscalers" / arm / file, pattern, values[0])
+
+
+def test_ideal_cpu_uses_the_smallest_pod_count(tmp_path):
+    (tmp_path / "knots.json").write_text(json.dumps([[0, 1000], [600, 1000]]))
+    assert campaign.ideal_cpu(tmp_path, {"v1": [[1, 350], [12, 4200]]}) == 3 * 0.5 * 600
+
+
+def test_cpu_per_request_reads_cadvisor_lines(tmp_path):
+    line = 'container_cpu_usage_seconds_total{container="app",namespace="pilot"} '
+    (tmp_path / "cpu-before.txt").write_text(line + "2.5 1798307859312\n")
+    (tmp_path / "cpu-after.txt").write_text(line + "12.5 1798307999312\n")
+    values = {"p(95)": 1, "rate": 0, "count": 1000}
+    metrics = {k: {"values": values} for k in ("http_req_duration", "http_req_failed", "http_reqs")}
+    (tmp_path / "k6-summary.json").write_text(json.dumps({"metrics": metrics}))
+    assert campaign.cpu_per_request(tmp_path) == pytest.approx(0.01)

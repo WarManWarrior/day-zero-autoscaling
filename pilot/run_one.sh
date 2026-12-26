@@ -21,6 +21,8 @@ trap cleanup EXIT
 sh "$dir/start.sh"
 kubectl -n pilot rollout status deploy/app --timeout=180s
 sleep "${IDLE:-60}"                       # idle minute: metrics settle, still no traffic history
+cpu() { kubectl get --raw /api/v1/nodes/k3d-pilot-server-0/proxy/metrics/cadvisor | grep '^container_cpu_usage_seconds_total.*container="app".*namespace="pilot"' || true; }
+[ "$arm" != fixed ] || cpu > "$out/cpu-before.txt"
 python3 recorder.py "$out/pods.csv" & rec=$!
 docker run --rm --network k3d-pilot --cpuset-cpus "${LOAD_CPUS:-10-13}" -v "$PWD/load.js:/load.js:ro" -v "$PWD/$out:/out" \
   grafana/k6:2.4.0 run --quiet --no-usage-report -e SITUATION="$sit" -e SEED="$seed" -e PEAK="$PEAK" \
@@ -35,3 +37,9 @@ fi
 wait $k6 || echo "INVALID: k6 reported a failure or dropped requests" | tee "$out/INVALID"
 kubectl -n pilot get events -o json > "$out/events.json"
 kubectl -n pilot get pods -o json > "$out/pods-final.json"
+# Queue, latency and errors over time, to check that they rise in the seconds judged short of capacity.
+from=$(python3 -c "print(int($(cat "$out/start.txt"))-300)"); prom=/api/v1/namespaces/pilot/services/prometheus:9090/proxy/api/v1/query_range
+for m in haproxy_backend_sessions_total haproxy_backend_current_queue haproxy_backend_total_time_average_seconds haproxy_backend_http_responses_total; do
+  kubectl get --raw "$prom?query=$m%7Bproxy%3D~%22r_.*%22%7D&start=$from&end=$(date +%s)&step=5" > "$out/$m.json" || true
+done
+if [ "$arm" = fixed ]; then sleep 15; cpu > "$out/cpu-after.txt"; fi   # cAdvisor refreshes about every 10 s

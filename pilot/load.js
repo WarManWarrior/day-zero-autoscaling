@@ -25,17 +25,23 @@ export const options = {
   discardResponseBodies: true,
   scenarios: { open: {
     executor: 'ramping-arrival-rate', startRate: knots[0][1], timeUnit: '1s',
-    preAllocatedVUs: 600, maxVUs: 3000,
+    preAllocatedVUs: 2000, maxVUs: 4000, // enough for every request to wait out HAProxy's 1 s queue limit
     stages: knots.slice(1).map((k) => ({ duration: '5s', target: k[1] })),
   } },
-  thresholds: { dropped_iterations: ['count==0'] }, // any drop makes the run invalid
+  thresholds: {
+    dropped_iterations: ['count==0'], // any drop makes the run invalid
+    // Always true: they make k6 report the measured minutes apart from the v1 minutes before a release.
+    'http_req_duration{phase:measured}': ['max>=0'],
+    'http_req_failed{phase:measured}': ['rate>=0'],
+  },
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
 };
 export function setup() { console.log(`START ${Date.now() / 1000 + history}`); } // when t=0 will fall
 export default function () {
   let u = rand(seed * 15485863 + exec.scenario.iterationInTest), i = 0;
   while (i < 3 && u >= MIX[i][1]) { u -= MIX[i][1]; i += 1; }
-  http.get(__ENV.URL + MIX[i][0], { timeout: '5s', tags: { route: MIX[i][0] } });
+  const phase = Date.now() - exec.scenario.startTime < history * 1000 ? 'before' : 'measured';
+  http.get(__ENV.URL + MIX[i][0], { timeout: '5s', tags: { route: MIX[i][0], phase } });
 }
 export function handleSummary(data) {
   const dir = __ENV.OUT || '.';
