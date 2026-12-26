@@ -1,0 +1,177 @@
+"""Unit tests for the day-zero controller (no Kubernetes or HAProxy)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
+from day_zero import (
+    DayZeroController,
+    DayZeroPolicy,
+    ReplicaLimits,
+    RouteCosts,
+    parse_arrivals,
+)
+
+COSTS = RouteCosts({"r_a": 0.001, "r_b": 0.004}, pod_cores=0.5, startup_seconds=15.0)
+
+
+def _policy(**kwargs) -> DayZeroPolicy:
+    return DayZeroPolicy(COSTS, **kwargs)
+
+
+def test_parse_counts_arrivals_not_finished_requests() -> None:
+    text = (
+        "# TYPE haproxy_backend_sessions_total counter\n"
+        'haproxy_backend_sessions_total{proxy="r_a"} 20\n'
+        'haproxy_backend_sessions_total{proxy="other"} 9\n'
+        'haproxy_backend_http_requests_total{proxy="r_a"} 4\n'
+    )
+    assert parse_arrivals(text) == {"r_a": 20.0}
+
+
+def test_first_reading_with_traffic_scales() -> None:
+    policy = _policy(forecast=False)
+    # 1,000 x 1 ms + 250 x 4 ms = 2 cores; 2 / (0.5 x 0.75) = 5.3 pods
+    decision = policy.decide(0.0, {"r_a": 1000.0, "r_b": 250.0}, current=1)
+    assert decision["demand_cores"] == pytest.approx(2.0)
+    assert decision["pods"] == 6
+
+
+def test_growth_is_projected_over_startup_plus_one_interval() -> None:
+    policy = _policy()
+    policy.decide(0.0, {"r_a": 100.0}, current=1)
+    decision = policy.decide(5.0, {"r_a": 200.0}, current=1)
+    # +0.1 core in 5 s, projected 20 s ahead: 0.2 + 0.02 x 20
+    assert decision["expected_cores"] == pytest.approx(0.6)
+
+
+def test_small_changes_and_falls_are_not_projected() -> None:
+    policy = _policy()
+    policy.decide(0.0, {"r_a": 1000.0}, current=3)
+    assert policy.decide(5.0, {"r_a": 1100.0}, current=3)["expected_cores"] == pytest.approx(1.1)
+    assert policy.decide(10.0, {"r_a": 500.0}, current=3)["expected_cores"] == pytest.approx(0.5)
+
+
+def test_costlier_release_raises_demand_but_is_not_growth() -> None:
+    policy = _policy()
+    policy.decide(0.0, {"r_a": 1000.0}, current=3)
+    policy.costs = RouteCosts({"r_a": 0.002, "r_b": 0.004}, 0.5, 15.0)
+    decision = policy.decide(5.0, {"r_a": 1000.0}, current=3)
+    assert decision["expected_cores"] == decision["demand_cores"] == pytest.approx(2.0)
+    assert decision["pods"] == 6
+
+
+def test_unmeasured_route_is_an_error_not_a_guess() -> None:
+    with pytest.raises(KeyError, match="r_new"):
+        _policy().decide(0.0, {"r_new": 1.0}, current=1)
+
+
+def test_limits_tolerance_cap_and_hold() -> None:
+    limits = ReplicaLimits(n_max=12, hold_seconds=60.0)
+    assert limits.settle(0.0, 5.4, current=5) == 5  # within 10%
+    assert limits.settle(5.0, 40.0, current=5) == 12
+    assert limits.settle(10.0, 2.0, current=12) == 12  # 12 was wanted 5 s ago
+    assert limits.settle(64.0, 2.0, current=12) == 12
+    assert limits.settle(66.0, 2.0, current=12) == 2
+    assert limits.settle(200.0, 0.0, current=2) == 1
+    assert ReplicaLimits().settle(0.0, 3.0000000000001, current=1) == 3
+
+
+class _Cluster:
+    def __init__(self) -> None:
+        self.replicas = 1
+        self.pods: list[SimpleNamespace] = []
+
+    def read_namespaced_deployment(self, name, namespace):
+        return SimpleNamespace(spec=SimpleNamespace(replicas=self.replicas))
+
+    def patch_namespaced_deployment_scale(self, name, namespace, body):
+        self.replicas = body["spec"]["replicas"]
+
+    def list_namespaced_pod(self, namespace, label_selector=None):
+        return SimpleNamespace(items=self.pods)
+
+    def add_pod(self, name: str, seconds: float | None) -> None:
+        born = datetime(2026, 1, 1, tzinfo=UTC)
+        ready = [] if seconds is None else [
+            SimpleNamespace(
+                type="Ready", status="True", last_transition_time=born + timedelta(seconds=seconds)
+            )
+        ]
+        self.pods.append(
+            SimpleNamespace(
+                metadata=SimpleNamespace(name=name, creation_timestamp=born),
+                status=SimpleNamespace(conditions=ready),
+            )
+        )
+
+
+@pytest.fixture
+def rig(tmp_path):
+    path = tmp_path / "costs.json"
+
+    def write(cost: float) -> None:
+        path.write_text(
+            json.dumps({"cpu_seconds": {"r_a": cost}, "pod_cores": 0.5, "startup_seconds": 15}),
+            encoding="utf-8",
+        )
+
+    write(0.001)
+    cluster, now, count = _Cluster(), [0.0], [0.0]
+    controller = DayZeroController(
+        DayZeroPolicy(RouteCosts.load(path), forecast=False),
+        costs_path=path, metrics_url="x", namespace="n", deployment="d", label_selector="s",
+        core_api=cluster, apps_api=cluster, clock=lambda: now[0],
+        fetch=lambda url: f'haproxy_backend_sessions_total{{proxy="r_a"}} {count[0]}\n',
+    )
+
+    def step(requests: float) -> int | None:
+        now[0] += 5.0
+        count[0] += requests
+        return controller.tick()
+
+    return SimpleNamespace(
+        controller=controller, cluster=cluster, step=step, write=write, count=count
+    )
+
+
+def test_scales_while_pods_are_still_starting(rig) -> None:
+    rig.cluster.add_pod("first", 15.0)
+    assert rig.step(0) is None  # the first scrape only sets the starting count
+    assert rig.step(5000) == 3  # 1 core
+    rig.cluster.add_pod("starting", None)
+    assert rig.step(10000) == 6  # 2 cores, decided before that pod is ready
+
+
+def test_reloads_costs_and_survives_counter_reset(rig) -> None:
+    rig.step(0)
+    assert rig.step(5000) == 3
+    rig.write(0.002)
+    assert rig.step(5000) == 6
+    rig.count[0] = 0
+    assert rig.step(5000) is None
+    assert rig.cluster.replicas == 6
+
+
+def test_learns_startup_time_only_from_new_pods(rig) -> None:
+    rig.cluster.add_pod("already-there", 99.0)
+    rig.step(0)
+    rig.step(0)
+    assert rig.controller.policy.startup_seconds == 15.0
+    rig.cluster.add_pod("new", 25.0)
+    rig.step(0)
+    rig.step(0)
+    assert rig.controller.policy.startup_seconds == pytest.approx(17.0)
+
+
+def test_rejects_costs_that_are_not_positive(rig) -> None:
+    rig.write(0.0)
+    with pytest.raises(ValueError, match="positive"):
+        rig.step(0)

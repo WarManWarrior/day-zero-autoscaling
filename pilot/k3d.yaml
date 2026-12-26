@@ -1,0 +1,13 @@
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata: {name: pilot}
+servers: 1
+agents: 0
+image: rancher/k3s:v1.35.5-k3s1
+options:
+  k3s:
+    extraArgs:
+      - {arg: "--disable=traefik", nodeFilters: ["server:0"]}
+      - {arg: "--kube-controller-manager-arg=horizontal-pod-autoscaler-sync-period=5s", nodeFilters: ["server:0"]}
+      # The node sees all 14 processors but is pinned to 10, so hide the other 4.
+      - {arg: "--kubelet-arg=system-reserved=cpu=4", nodeFilters: ["server:0"]}

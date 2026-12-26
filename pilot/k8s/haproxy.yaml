@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: haproxy, namespace: pilot}
+data:
+  haproxy.cfg: |
+    global
+      maxconn 8192
+    resolvers kube
+      parse-resolv-conf
+      accepted_payload_size 8192
+      timeout resolve 1s
+      timeout retry 1s
+      hold valid 1s
+      hold obsolete 0s
+      hold nx 1s
+    defaults
+      mode http
+      balance leastconn
+      timeout connect 2s
+      timeout client 30s
+      timeout server 10s
+      timeout queue 5s
+      default-server maxconn 8 resolvers kube init-addr none
+    frontend web
+      bind :8080
+      use_backend r_health if { path /health }
+      use_backend r_pbkdf2 if { path /pbkdf2 }
+      use_backend r_matrix if { path /matrix }
+      use_backend r_buffer if { path /buffer }
+    backend r_health
+      server-template s 24 app.pilot.svc.cluster.local:8000
+    backend r_pbkdf2
+      server-template s 24 app.pilot.svc.cluster.local:8000
+    backend r_matrix
+      server-template s 24 app.pilot.svc.cluster.local:8000
+    backend r_buffer
+      server-template s 24 app.pilot.svc.cluster.local:8000
+    frontend metrics
+      bind :8404
+      http-request use-service prometheus-exporter if { path /metrics }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: haproxy, namespace: pilot}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: haproxy}}
+  template:
+    metadata: {labels: {app: haproxy}}
+    spec:
+      containers:
+        - name: haproxy
+          image: haproxy:2.8
+          ports: [{containerPort: 8080}, {containerPort: 8404}]
+          resources: {requests: {cpu: 500m, memory: 128Mi}, limits: {memory: 256Mi}}
+          volumeMounts: [{name: cfg, mountPath: /usr/local/etc/haproxy}]
+      volumes: [{name: cfg, configMap: {name: haproxy}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: haproxy, namespace: pilot}
+spec:
+  type: NodePort
+  selector: {app: haproxy}
+  ports:
+    - {name: web, port: 8080, nodePort: 30080}
+    - {name: metrics, port: 8404, nodePort: 30404}
