@@ -18,6 +18,7 @@ Runs one small app under five autoscalers, at first launch and after a costlier 
 - `controllers/`: our autoscaler, the Prophet one, and `measure_costs.py`, which calls CloudForge's sandbox unchanged
 - `autoscalers/`: one folder each. `start.sh` runs before the load, `release.sh` at the release, `stop.sh` at the end
 - `load.js`, `recorder.py`, `run_one.sh`: one test run
+- `campaign.py`: every remaining stage in order, unattended
 - `judge.py`: applies the success rule
 
 ## Set up
@@ -33,6 +34,13 @@ docker pull grafana/k6:2.4.0
 Install KEDA 2.20 too. Keep it and Prometheus running for every autoscaler, so all carry the same overhead.
 
 ## Order of work
+`campaign.py` does steps 2 to 6 unattended, commits the settings before the first pilot run, and stops if a check fails.
+Restart it with the same command and it carries on where it stopped:
+```bash
+nohup python3 campaign.py > campaign.log 2>&1 &
+```
+By hand, the steps are:
+
 1. Check start-up takes 14 to 16 s, then complete one run of each autoscaler on seed 101 and discard it.
 2. Load-test with fixed pods, for example
    `PEAK=1200 REPLICAS=4 VERSION=v1 RUNS=capacity/v1-4-1200 ./run_one.sh flat fixed 1`. Set the peak rate and v2's `RULES`.
@@ -45,9 +53,22 @@ Install KEDA 2.20 too. Keep it and Prometheus running for every autoscaler, so a
 7. `python3 judge.py runs`
 
 ## Settings chosen from a simulation
-Our autoscaler forecasts growth only when demand rose by more than 15% since the last reading. That threshold came from a
-planning simulation whose load wobbles by 5%, the same wobble `load.js` uses. It is a simulation-chosen setting, not a
-result, and the paper must say so. It stays at 15% for every run.
+Our autoscaler forecasts growth only when demand rose by more than 15% of its current level since the last reading, 5 s
+earlier. That threshold came from a planning simulation whose load wobbles by 5%, the same wobble `load.js` uses. It is a
+simulation-chosen setting, not a result, and the paper must say so. It stays at 15% for every run.
+
+On a steady ramp from zero, a 5-second rise falls below 15% after about 33 s, however long the ramp is. From then on our
+method behaves exactly like `reactive_costs`. Before any tuning, the same simulation compared longer windows (150 seeds,
+first launch, CPU relative to HPA on request rate). They kept the forecast on for longer, but cost more CPU and did not
+reduce the shortage, so the rule was kept:
+
+| Growth measured over | Seconds short | Extra CPU |
+| --- | --- | --- |
+| 5 s (used) | 7 | 12% |
+| 10 s | 8 | 30% |
+| 15 s | 10 | 30% |
+| 20 s | 11 | 31% |
+| no forecast | 39 | 3% |
 
 ## What has been checked
 No experiment has been run. These are set-up checks on a throwaway k3s v1.35.5 cluster in a cloud container, with shortened
