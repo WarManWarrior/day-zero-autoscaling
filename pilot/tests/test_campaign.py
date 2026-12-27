@@ -105,3 +105,19 @@ def test_an_invalid_run_is_kept_and_repeated_after_a_pause(tmp_path, monkeypatch
     monkeypatch.setattr(campaign, "sh", start)
     campaign.run("runs", "launch", "ours", 1, 10)
     assert len(tries) == 2 and waits == [120, 0] and len(list((tmp_path / "discarded").iterdir())) == 1
+
+
+def test_saving_waits_while_another_program_holds_the_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(campaign.time, "sleep", lambda s: None)
+    replace, tries = campaign.os.replace, []
+
+    def held(new, old):
+        tries.append(1)
+        if len(tries) < 3:
+            raise PermissionError
+        replace(new, old)
+
+    monkeypatch.setattr(campaign.os, "replace", held)
+    campaign.save({"a": 1})
+    assert campaign.load_state() == {"a": 1} and len(tries) == 3

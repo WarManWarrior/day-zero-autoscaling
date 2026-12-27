@@ -208,7 +208,7 @@ These don't change the verdict.
   1,406. If the verdict changes, the report says that it depends on the load tests' precision.
 - **Rejected runs**, with the reason, for each autoscaler.
 - **A known detail of the CPU measure:** the recorder counts a pod's CPU from the moment the pod exists, even before it is placed
-  on a node. A release briefly runs old and new pods together, up to 24 pods or 12 cores. No pod waited for a node in the 30
+  on a node. A release briefly runs old and new pods together, up to 24 pods or 12 cores, and the node has 10. No pod waited for a node in the 30
   tuning runs, but those had no release. Any wait in the pilot will be reported.
 
 ### Departure from the protocol, recorded before the first pilot run (27 December 2026)

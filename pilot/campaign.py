@@ -39,10 +39,13 @@ def load_state():
 def save(state):
     text, new = json.dumps(state, indent=1), STATE.with_suffix(".tmp")
     new.write_text(text)
-    try:
-        os.replace(new, STATE)      # a crash while writing can't damage the old file
-    except OSError:                 # not every mounted Windows drive allows this
-        STATE.write_text(text)
+    for _ in range(30):
+        try:
+            os.replace(new, STATE)      # a crash while writing can't damage the old file
+            return
+        except OSError:                 # a Windows program, such as antivirus, has it open for a moment
+            time.sleep(1)
+    STATE.write_text(text)
 
 
 def sh(*cmd, env=None):
