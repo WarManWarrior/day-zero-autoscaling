@@ -39,7 +39,7 @@ Install KEDA 2.20 too. Keep it and Prometheus running for every autoscaler, so a
 `campaign.py` does steps 2 to 6 unattended, commits the settings before the first pilot run, and stops if a check fails.
 Restart it with the same command and it carries on where it stopped:
 ```bash
-nohup python3 campaign.py > campaign.log 2>&1 &
+nohup python3 campaign.py >> campaign.log 2>&1 &
 ```
 By hand, the steps are:
 
