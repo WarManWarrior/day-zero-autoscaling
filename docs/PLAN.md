@@ -65,6 +65,22 @@ requests/s would not make it scale. The main study therefore uses two other apps
 
 `shop/load.js` has the 600 waiting users and a fixed rate. Trace replay is still to be written.
 
+### Falling traffic and the cost of spare pods (requested by the owner, 27 December 2026)
+The pilot doesn't test this. Its traffic rises, or a release arrives, and then it stays level within about 5%. The autoscalers do remove
+spare pods there, for example after our forecast has asked for too many, but the pilot can't say how they handle a real drop.
+
+- **Traffic:** a rise, a level stretch, a fall and a quiet stretch; a short dip that comes straight back, which punishes
+  removing pods too early; and the real trace, with windows that include falls.
+- **Measures:** time from the fall until spare pods are gone; CPU (and later memory) held above what the traffic needs, in
+  core-hours; and time short of capacity in the minutes after pods are removed.
+- **Where our method stands:** all five autoscalers wait 60 s before removing pods (the Kubernetes default is 5 minutes). Ours
+  uses its costs to size the smaller number of pods but has no forecast for falling traffic, so it has no obvious advantage
+  yet. An idea to test: with measured start-up time and costs, it could work out how early a pod can safely go.
+- **Fairness:** tune the waiting time for every autoscaler with equal care. Judge spare CPU and shortage together, since
+  either one alone is easy to improve at the other's expense.
+- **Saving money:** fewer pods lower the bill only where capacity is paid for by use, or when machines are removed too. Report
+  core-hours as measured, and any money figure as an estimate with its prices stated.
+
 ### Cost of each request in every service (requested by the owner, 27 December 2026)
 Built after the pilot is judged. The pilot's method handles one service only.
 
@@ -129,6 +145,7 @@ Establish true demand separately, by load-testing each version at fixed replica 
 | --- | --- | --- |
 | Time short of capacity | Planned load against what the ready pods can carry | Proposed to decide |
 | CPU and memory allocated (core-hours, GB-hours) | Pods held x their size, over the run | Proposed to decide |
+| Spare capacity after traffic falls | Core-hours held above need, time until spare pods are gone, and shortage after removing them | Supporting; could decide falling-traffic cases |
 | p95 and p99 response time | k6 | Supporting |
 | Failed requests | k6 | Supporting |
 | Time to enough capacity | From a rise in demand until enough pods are ready | Supporting |
