@@ -10,6 +10,7 @@ sit=$1 arm=$2 seed=$3 out=${RUNS:-runs}/$1/$2/$3 dir=autoscalers/$2
 [ -e "$out" ] && { echo "$out exists; never overwrite a run" >&2; exit 1; }
 mkdir -p "$out"; chmod 777 "$out"
 export OUT="$PWD/$out" SITUATION="$sit"
+docker rm -f pilot-scaler pilot-k6 >/dev/null 2>&1 || true   # left over if an earlier run was killed
 kubectl delete namespace pilot --ignore-not-found --wait
 kubectl apply -f k8s/app.yaml -f k8s/haproxy.yaml -f k8s/prometheus.yaml
 for d in app haproxy prometheus; do kubectl -n pilot rollout status deploy/$d --timeout=180s; done
@@ -24,7 +25,7 @@ sleep "${IDLE:-60}"                       # idle minute: metrics settle, still n
 cpu() { kubectl get --raw /api/v1/nodes/k3d-pilot-server-0/proxy/metrics/cadvisor | grep '^container_cpu_usage_seconds_total.*container="app".*namespace="pilot"' || true; }
 [ "$arm" != fixed ] || cpu > "$out/cpu-before.txt"
 python3 recorder.py "$out/pods.csv" & rec=$!
-docker run --rm --network k3d-pilot --cpuset-cpus "${LOAD_CPUS:-10-13}" -v "$PWD/load.js:/load.js:ro" -v "$PWD/$out:/out" \
+docker run --rm --name pilot-k6 --network k3d-pilot --cpuset-cpus "${LOAD_CPUS:-10-13}" -v "$PWD/load.js:/load.js:ro" -v "$PWD/$out:/out" \
   grafana/k6:2.4.0 run --quiet --no-usage-report -e SITUATION="$sit" -e SEED="$seed" -e PEAK="$PEAK" \
   -e URL=http://k3d-pilot-server-0:30080 -e OUT=/out /load.js > "$out/k6.log" 2>&1 & k6=$!
 until grep -q START "$out/k6.log" || ! kill -0 $k6 2>/dev/null; do sleep 0.2; done
