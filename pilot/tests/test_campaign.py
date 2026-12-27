@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import campaign
+from test_judge import make_run
 
 
 @pytest.mark.parametrize(("limit", "guess"), [(350, 350), (350, 900), (1400, 350), (90, 350)])
@@ -67,3 +68,21 @@ def test_a_finished_run_is_neither_repeated_nor_waited_for(tmp_path, monkeypatch
     for _ in range(2):
         campaign.run("noise", "flat", "fixed", 1, 10, rest=120)
     assert len(starts) == 1 and waits == [120]
+
+
+def test_an_invalid_run_is_kept_and_repeated_after_a_pause(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    waits, tries = [], []
+    monkeypatch.setattr(campaign.time, "sleep", waits.append)
+
+    def start(*cmd, env):
+        out = tmp_path / "runs/launch/ours/1"
+        out.mkdir(parents=True)
+        tries.append(1)
+        if len(tries) > 1:                                          # the first try leaves no files at all
+            make_run(out)
+            (out / "scaler.log").write_text("".join(json.dumps({"time": 1000 + t, "event": "decision"}) + "\n" for t in range(0, 600, 5)))
+
+    monkeypatch.setattr(campaign, "sh", start)
+    campaign.run("runs", "launch", "ours", 1, 10)
+    assert len(tries) == 2 and waits == [120, 0] and len(list((tmp_path / "discarded").iterdir())) == 1

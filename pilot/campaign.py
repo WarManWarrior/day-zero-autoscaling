@@ -36,7 +36,12 @@ def load_state():
 
 
 def save(state):
-    STATE.write_text(json.dumps(state, indent=1))
+    text, new = json.dumps(state, indent=1), STATE.with_suffix(".tmp")
+    new.write_text(text)
+    try:
+        os.replace(new, STATE)      # a crash while writing can't damage the old file
+    except OSError:                 # not every mounted Windows drive allows this
+        STATE.write_text(text)
 
 
 def sh(*cmd, env=None):
@@ -49,6 +54,8 @@ def run(folder, situation, arm, seed, peak, allow_invalid=False, rest=0, **env):
     for attempt in range(3):
         if (out / "done").exists():
             return out
+        if attempt:
+            time.sleep(120)          # let a short Docker or cluster outage pass
         if out.exists():
             keep = Path("discarded") / f"{int(time.time())}-{'-'.join(out.parts)}"
             keep.parent.mkdir(exist_ok=True)
@@ -65,7 +72,7 @@ def run(folder, situation, arm, seed, peak, allow_invalid=False, rest=0, **env):
         if situation in SITUATIONS:
             try:
                 judge.score(out, {v: [[1, 1]] for v in PODS})      # raises if the recording has a gap or is INVALID
-            except SystemExit as e:
+            except (SystemExit, OSError, ValueError, KeyError) as e:      # the last three: a file is missing or incomplete
                 say(f"attempt {attempt + 1}: {e}")
                 continue
         elif (out / "INVALID").exists() and not allow_invalid:
