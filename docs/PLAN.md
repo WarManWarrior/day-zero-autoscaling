@@ -36,7 +36,8 @@ Not used in the pilot, whose load was fixed before this. Every autoscaler gets e
    requests/s by our estimate. This is the like-for-like comparison.
 2. **A real traffic shape at the same scale:** arrivals from a public trace, scaled so that average requests/s match workload 1.
    First choice is the [Azure Functions 2021 trace](https://github.com/Azure/AzurePublicDataset/blob/master/AzureFunctionsInvocationTrace2021.md)
-   (CC-BY). It gives each invocation's end time and duration, so arrival times can be worked out. The 2019 Azure trace has
+   (CC-BY). It gives each invocation's end time and duration, so arrival times can be worked out. Its timestamps
+   were modified from the originals, which the paper must mention. The 2019 Azure trace has
    counts per minute only. [Alibaba's 2022 microservice trace](https://github.com/alibaba/clusterdata/tree/master/cluster-trace-microservices-v2022)
    has normalised call rates and about 2 TB of files, so it is a second choice.
 
