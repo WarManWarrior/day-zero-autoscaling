@@ -53,7 +53,8 @@ By hand, the steps are:
 5. Tune on seeds 101 and 102 at first launch only, with `RUNS=tuning/<setting>`. Commit the chosen settings.
 6. Noise runs, then the pilot: `PEAK=1300 ./run_one.sh launch ours 1`, and so on for each seed and autoscaler.
 7. `python3 judge.py runs`
-8. `python3 summarise.py`, then `python3 plot.py all`: writes the numbered run list, a page per run and the graphs to `results/`.
+8. `python3 plot.py all`, then `python3 summarise.py`: writes the graphs, the numbered run list and a page per run to `results/`.
+   Open `results/index.html`.
    Pilot results stay hidden there until all 50 runs are finished
 
 ## Settings chosen from a simulation
