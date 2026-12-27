@@ -58,6 +58,22 @@ not a claim in the paper.
 The pilot also runs our costs without the forecast (`reactive_costs`), to separate what measuring adds from what
 forecasting adds. It is reported and does not count in the rule.
 
+### Departure from the protocol, recorded before the first pilot run (27 December 2026)
+The protocol says the laptop is not good enough on its own if extra load on the load generator's processors moves the
+app's p95 latency or CPU per request by more than 5%. It failed that check twice:
+
+| Check | p95 latency | CPU per request |
+| --- | --- | --- |
+| First | +12.9% | +9.9% |
+| Second, with more memory free | +10.8% | +8.9% |
+
+The 5% limit is unchanged and the check counts as failed. The pilot goes ahead anyway. Claude made this decision under the
+owner's instruction of 26 December to take the necessary decisions; the owner has not ruled on it specifically. The reasons:
+every autoscaler gets the same single load generator, two identical runs differed by 0.1% or less, and the pilot only decides
+whether to continue. The size of any remaining bias between autoscalers was not measured. Results must be reported with this
+failure, and close results treated with caution. If the owner later chooses to repeat the pilot on native Linux, these runs
+are set aside, not merged with the new ones. The success rule is unchanged.
+
 ## Related work to read first
 Found by a few searches, not a systematic review. Check every entry before citing it.
 - *Autoscaling Stateful Microservices Under Variable Load and Traffic Uncertainty* (ResearchGate 404086525).

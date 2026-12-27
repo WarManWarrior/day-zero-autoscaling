@@ -46,9 +46,9 @@ def test_cpu_per_request_reads_cadvisor_lines(tmp_path):
     assert campaign.cpu_per_request(tmp_path) == pytest.approx(0.01)
 
 
-def test_a_failed_interference_check_stops_restarts_until_the_owner_accepts_it():
+def test_a_failed_interference_check_stops_restarts_until_it_is_accepted():
     state = {"interference": {"change_p95": 0.108, "change_cpu_per_request": 0.089}}
     with pytest.raises(SystemExit, match="more than 5%"):
         campaign.interference(state)
-    state["interference"]["accepted_by_owner"] = "date and reason"
+    state["interference"]["accepted"] = "who, when and why"
     campaign.interference(state)

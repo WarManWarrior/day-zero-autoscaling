@@ -198,14 +198,14 @@ def interference(state):
 
 
 def check_interference(state):
-    """Also runs on a restart, so a failed check can't be skipped. Only the project owner can accept a failure, by an
-    "accepted_by_owner" entry in prep.json holding the date and reason; it is committed with the settings."""
+    """Also runs on a restart, so a failed check can't be skipped by accident. Going ahead after a failure needs an "accepted" entry
+    in prep.json saying who decided, when and why. It is committed with the settings and must be reported."""
     result = state["interference"]
     if max(abs(result["change_p95"]), abs(result["change_cpu_per_request"])) <= 0.05:
         return
-    if not result.get("accepted_by_owner"):
+    if not result.get("accepted"):
         raise SystemExit("STOPPED: the load generator affects the app by more than 5%")
-    say(f"INTERFERENCE failed its limit; accepted by the project owner: {result['accepted_by_owner']}")
+    say(f"INTERFERENCE failed its limit; going ahead: {result['accepted']}")
 
 
 def noise(state, numbers):

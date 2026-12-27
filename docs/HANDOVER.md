@@ -127,7 +127,8 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 
 ## Known limits
 - One synthetic app, one computer, one start-up time (about 15 s) and one load shape.
-- On Windows, keeping the load generator off the cluster's processors works only partly. `campaign.py` measures the effect.
+- On Windows, keeping the load generator off the cluster's processors works only partly. The check of
+  this failed (about 10% against a 5% limit). `docs/PLAN.md` records why the pilot went ahead.
 - The forecast covers only about the first 33 s of a steady ramp. Its 15% threshold was chosen with a simulation.
 - Route costs are never corrected from live traffic. If the sandbox is wrong, so is the scaling.
 - CPU readings arrive about every 15 s, which handicaps the two CPU-based autoscalers. That is how Kubernetes works, and
