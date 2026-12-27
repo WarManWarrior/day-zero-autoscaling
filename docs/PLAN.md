@@ -40,6 +40,9 @@ Not used in the pilot, whose load was fixed before this. Every autoscaler gets e
    counts per minute only. [Alibaba's 2022 microservice trace](https://github.com/alibaba/clusterdata/tree/master/cluster-trace-microservices-v2022)
    has normalised call rates and about 2 TB of files, so it is a second choice.
 
+The paper's conclusions must rest on real cluster runs that include workload 2, not on generated ramps alone and never on
+simulation (required by the owner, 27 December 2026).
+
 Fix the trace, the windows taken from it and the scaling before running any autoscaler. Choose windows by a written rule, not
 by how a method performs on them. Simulated users who wait for replies slow down when the app is overloaded, which hides
 shortages, so also replay workload 1 as a fixed arrival rate. The pilot app carries 388 requests/s on one pod, so 200
