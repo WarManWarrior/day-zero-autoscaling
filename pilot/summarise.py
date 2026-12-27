@@ -1,13 +1,16 @@
 """Turn the raw run folders into numbered, readable results. Reads the raw data and never changes it. Standard library only.
 
-usage: python3 summarise.py        (from this folder; writes results/, which can be deleted and rebuilt)
+usage: python3 summarise.py        (from this folder; writes results/, and rebuilds results/runs/ each time)
+results/index.html         open this in a browser: every run in order, with its chart and main numbers
 results/README.md          every run in the order it was made, with its main numbers and a link to its page
 results/runs.csv           the same table for a spreadsheet
 results/runs/NNN-name.md   one page per run: what was tested, the outcome, and a chart; NNN is the order of starting
+results/graphs/            comparison graphs, drawn by plot.py; this script lists them and leaves them alone
 Seconds short and CPU come from judge.py, so they match the verdict. Results of pilot runs stay hidden until all
 50 are finished, so that nobody can act on half of the pilot.
 """
 import csv
+import html
 import json
 import shutil
 import time
@@ -61,20 +64,49 @@ def measure(r, cap):
         r["series"].append((t, rate, carry, judge.is_short(rate, ready, cap), n))
 
 
+def answered(r):
+    """For runs without a capacity score: requests answered and failed each second, from HAProxy's counters."""
+    run = Path(r["folder"])
+    try:
+        knots, total = json.loads((run / "knots.json").read_text()), {}
+        for s in json.loads((run / "haproxy_backend_http_responses_total.json").read_text())["data"]["result"]:
+            for t, v in s["values"]:
+                pair = total.setdefault(round(t - r["start"]), [0, 0])
+                pair[s["metric"]["code"] != "2xx"] += float(v)
+    except (OSError, KeyError, ValueError):
+        return
+    times = [t for t in sorted(total) if 0 <= t <= knots[-1][0] + 5]
+    step = max(1, len(times) // 140)          # at most about 140 points, so that long runs stay readable
+    r["steady"] = []
+    for a, b in zip(times[::step], times[step::step]):
+        ok, bad = ((total[b][i] - total[a][i]) / (b - a) for i in (0, 1))
+        if ok >= 0 and bad >= 0:              # HAProxy's counters restart from zero if it does
+            r["steady"].append((b, judge.line(knots, min(b, knots[-1][0])), ok, bad))
+
+
 def chart(r, path):
-    top = max(max(s[1], s[2]) for s in r["series"]) * 1.1
-    x, y = (lambda t: 60 + t * 1.1), (lambda v: 260 - 220 * v / top)
-    bad = "".join(f'<rect x="{x(t):.1f}" y="40" width="1.3" height="220" fill="#f6c9c4"/>' for t, _, _, s, _ in r["series"] if s)
-    path_of = lambda i: " ".join(f"{x(s[0]):.1f},{y(s[i]):.1f}" for s in r["series"])
-    ticks = "".join(f'<text x="{x(t):.0f}" y="278" text-anchor="middle">{t // 60}</text>' for t in range(0, 601, 60))
-    ticks += "".join(f'<text x="54" y="{y(v) + 4:.0f}" text-anchor="end">{v}</text><path d="M60 {y(v):.0f}H720" stroke="#ddd"/>'
-                     for v in range(0, int(top), 500))
+    steady = "steady" in r
+    points = r["steady"] if steady else r["series"]
+    last, top = max(p[0] for p in points) + 1, max(max(p[1], p[2], p[3] if steady else 0) for p in points) * 1.1
+    x, y = (lambda t: 60 + t * 660 / last), (lambda v: 260 - 220 * v / top)
+    path_of = lambda i: " ".join(f"{x(p[0]):.1f},{y(p[i]):.1f}" for p in points)
+    if steady:
+        bad = f'<polyline points="{path_of(3)}" fill="none" stroke="#c0392b" stroke-width="2"/>'
+        blue, red = "answered", "Red line = requests that failed"
+    else:
+        bad = "".join(f'<rect x="{x(p[0]):.1f}" y="40" width="1.3" height="220" fill="#f6c9c4"/>' for p in points if p[3])
+        blue, red = "what the ready pods can carry", "Red background = short of capacity"
+    gap = 60 if last <= 700 else 600
+    ticks = "".join(f'<text x="{x(t):.0f}" y="278" text-anchor="middle">{t // 60}</text>' for t in range(0, int(last), gap))
+    grid = next(g for g in (10, 20, 50, 100, 200, 500, 1000) if top / g <= 7)
+    ticks += "".join(f'<text x="54" y="{y(v) + 4:.0f}" text-anchor="end">{v:,}</text><path d="M60 {y(v):.0f}H720" stroke="#ddd"/>'
+                     for v in range(0, int(top), grid))
     path.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 310" font-family="sans-serif" font-size="12" fill="#333">
 <rect width="740" height="310" fill="#fff"/>{bad}{ticks}
 <polyline points="{path_of(2)}" fill="none" stroke="#1f6fb4" stroke-width="2"/>
 <polyline points="{path_of(1)}" fill="none" stroke="#222" stroke-width="2" stroke-dasharray="5 3"/>
-<text x="60" y="16">Requests per second: <tspan fill="#1f6fb4">blue line = what the ready pods can carry</tspan>, black dashes = the load sent</text>
-<text x="60" y="32" fill="#a33">Red background = short of capacity</text><text x="390" y="300" text-anchor="middle">Minutes since the test began</text></svg>''', encoding="utf-8")
+<text x="60" y="16">Requests per second: <tspan fill="#1f6fb4">blue line = {blue}</tspan>, black dashes = the load sent</text>
+<text x="60" y="32" fill="#a33">{red}</text><text x="390" y="300" text-anchor="middle">Minutes since the test began</text></svg>''', encoding="utf-8")
 
 
 def title(r):
@@ -95,14 +127,16 @@ def main():
     cap = campaign.judge_capacity(state)
     runs = sorted((read(p.parent) for p in Path(".").rglob("start.txt") if p.parts[0] in KIND and p.read_text().strip()), key=lambda r: r["start"])
     done = sum(r["kind"] == "runs" and r["finished"] for r in runs)
-    shutil.rmtree(OUT, ignore_errors=True)
+    shutil.rmtree(OUT / "runs", ignore_errors=True)
     (OUT / "runs").mkdir(parents=True)
-    index, table = [], []
+    index, table, cards, charts = [], [], [], 0
     for i, r in enumerate(runs, 1):
         hidden = r["kind"] == "runs" and done < 50
         name = f"{i:03d}-{r['kind']}-{r['test']}-{r['autoscaler']}{'-' + r['setting'] if r['setting'] else ''}-seed{r['seed']}"
         if r["finished"] and not hidden:
             measure(r, cap)
+            if "series" not in r:
+                answered(r)
         note = "not finished" if not r["finished"] else "ok" if r["valid"] else "not valid: kept, not counted"
         if r["kind"] == "capacity" and not r["valid"]:
             note = "load generator could not keep up: rate counted as too high"
@@ -123,8 +157,16 @@ def main():
             page += ["| Measure | Value |", "| --- | --- |", f"| Seconds short of capacity | {cells[0]} |", f"| CPU set aside (core-seconds) | {cells[1]} |",
                      f"| 95% of requests were faster than | {cells[2]} |", f"| Failed requests | {cells[3]} |", f"| Requests sent | {cells[4]} |"]
             if "series" in r:
-                page += [f"| Most pods ready | {max(s[4] for s in r['series'])} |", "", f"![Capacity against load]({name}.svg)"]
+                page += [f"| Most pods ready | {max(s[4] for s in r['series'])} |"]
+            if r.get("series") or r.get("steady"):
+                page += ["", f"![Load over time]({name}.svg)"]
                 chart(r, OUT / "runs" / f"{name}.svg")
+                charts += 1
+        picture = (OUT / "runs" / f"{name}.svg").exists()
+        facts = " · ".join(f"{k}: {v}" for k, v in zip(("short of capacity", "CPU set aside", "p95 latency", "failed"), cells) if v != "-")
+        cards.append(f'<section><h2>{i:03d} · {html.escape(title(r))}</h2><p>{html.escape(KIND[r["kind"]])} · {TEST.get(r["test"], r["test"])} · '
+                     f'seed {r["seed"]} · peak {r["peak"]}/s · {when} · {html.escape(note)}</p><p><b>{facts}</b></p>'
+                     + (f'<img loading="lazy" alt="Load over time" src="runs/{name}.svg">' if picture else "<p>No chart yet.</p>") + "</section>")
         page += ["", f"Raw data: [`{r['folder']}`](../../{r['folder']})"]
         (OUT / "runs" / f"{name}.md").write_text("\n".join(page) + "\n", encoding="utf-8")
     head = ["No.", "Started (IST)", "Purpose", "Test", "What was tested", "Seed", "Peak load", "Short of capacity", "CPU set aside", "p95 latency", "Failed", "Status"]
@@ -137,10 +179,16 @@ def main():
         "- **p95 latency:** 95% of requests were answered faster than this. **-** means the measure doesn't apply to that run.",
         "- The overall verdict comes from `python3 judge.py runs`. For a spreadsheet, open `runs.csv`.", "",
         "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), *index]) + "\n", encoding="utf-8")
+    graphs = "".join(f'<section><h2>{html.escape(g.stem)}</h2><img loading="lazy" alt="" src="graphs/{g.name}"></section>'
+                     for g in sorted((OUT / "graphs").glob("*.svg")))
+    (OUT / "index.html").write_text(f'''<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Results of every run</title>
+<style>body{{font:15px sans-serif;max-width:800px;margin:2em auto;padding:0 1em;color:#222}}section{{border-top:1px solid #ccc;padding:.5em 0}}h2{{font-size:1.1em}}img{{width:100%}}</style>
+<h1>Results of every run, in order</h1><p>Pilot progress: {done} of 50 runs finished.{"" if done >= 50 else " Pilot results stay hidden until all 50 are finished."}
+Only runs marked PILOT are evidence for the comparison. The same numbers are in README.md and runs.csv.</p>{graphs}{"".join(cards)}</html>''', encoding="utf-8")
     with (OUT / "runs.csv").open("w", newline="", encoding="utf-8") as f:
         csv.writer(f).writerows([["no", "started_ist", "purpose", "test", "autoscaler", "setting", "fixed_pods", "version", "seed", "peak_per_s", "seconds_short",
                                   "cpu_core_seconds", "p95_ms", "median_ms", "failed_percent", "requests", "status", "raw_data"], *table])
-    print(f"{len(runs)} runs written to {OUT}/README.md; pilot {done} of 50")
+    print(f"{len(runs)} runs written to {OUT}/, {charts} with charts; pilot {done} of 50")
 
 
 if __name__ == "__main__":
