@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ title }}{% endblock %} · Fieldhouse</title>
+<style>
+:root { --ink: #20302b; --soft: #5d6b66; --line: #cfd8d3; --paper: #f7f9f7; --act: #1d5c49; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+a { color: inherit; }
+header, main { max-width: 1080px; margin: auto; padding: 20px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; border-bottom: 1px solid var(--line); }
+header .name { font: 700 24px Georgia, serif; text-decoration: none; margin-right: auto; }
+nav { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 24px; }
+nav [aria-current] { font-weight: 700; }
+h1 { font: 700 34px/1.2 Georgia, serif; margin: 12px 0 24px; }
+input, select, button { font: inherit; padding: 9px 12px; border: 1px solid #83938c; border-radius: 4px; background: #fff; color: inherit; }
+button { background: var(--act); border-color: var(--act); color: #fff; cursor: pointer; }
+:focus-visible { outline: 3px solid #d98e04; outline-offset: 2px; }
+form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+label { display: grid; gap: 4px; font-size: 14px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 28px 20px; padding: 0; list-style: none; }
+.grid a { text-decoration: none; display: block; }
+.swatch { height: 130px; border-radius: 4px; margin-bottom: 10px; display: grid; place-items: center; font: 700 44px Georgia, serif; color: #20302b99; }
+.Kitchen { background: #e9cfa9; } .Garden { background: #b9d3a8; } .Desk { background: #b8cbdc; } .Outdoors { background: #dcb8a6; }
+.price { color: var(--soft); }
+.one { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 32px; margin-bottom: 40px; }
+.one .swatch { height: 320px; font-size: 96px; }
+table { width: 100%; border-collapse: collapse; margin-bottom: 24px; } td, th { text-align: left; padding: 10px 8px 10px 0; border-bottom: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <a class="name" href="/">Fieldhouse</a>
+  <form action="/search"><input name="q" aria-label="Search products" value="{{ q or '' }}" required> <button>Search</button></form>
+  <form action="/currency" method="post"><select name="to" aria-label="Currency">
+    {% for c in currencies %}<option {{ 'selected' if c == currency }}>{{ c }}</option>{% endfor %}</select> <button>Change</button></form>
+  <a href="/cart">Cart</a> <a href="/account">Account</a>
+</header>
+<main>{% block main %}{% endblock %}</main>
+</body>
+</html>

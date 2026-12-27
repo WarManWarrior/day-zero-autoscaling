@@ -22,6 +22,7 @@ The base paper is Ahmad et al., *Journal of Systems & Software* 225 (2025) 11239
 | `pilot/README.md` | How to set up and run the pilot, and what has been checked |
 | `pilot/controllers/` | The autoscalers written for this project |
 | `pilot/campaign.py` | Runs every stage of the pilot unattended |
+| `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits, and what the method needs before it can run on it |
 | `prior/` | Earlier simulations. Not evidence |
 | `CLAUDE.md` | The research rules |
 
@@ -96,7 +97,7 @@ growing traffic.
 | Forecast | Prophet, 22 trained models | Short projection of current growth |
 | After a costlier release | Paper does not discuss it | Loads costs measured for the new version |
 | Several services | Yes, and shares capacity between them | One service only |
-| Tested on | AWS, 11 services | Local cluster, one synthetic app |
+| Tested on | AWS, 11 services | Local cluster, one synthetic app. A 12-service shop is built but no autoscaler has been compared on it |
 
 ## Closest prior work
 - **Ursa** (HPCA 2024, [arXiv 2401.02920](https://arxiv.org/abs/2401.02920)) is the closest. It profiles services before
