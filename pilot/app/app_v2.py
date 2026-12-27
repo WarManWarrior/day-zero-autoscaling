@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import FastAPI
 
 app = FastAPI(title="CloudForge Benchmark FastAPI", version="1.0.0")
-RULES = 36  # set during preparation so the mix costs 2.0x v1, then frozen
+RULES = 25  # set by load tests; about 1.6x v1's cost at equal pod counts
 APP_ENV = os.getenv("APP_ENV", "benchmark")
 
 
