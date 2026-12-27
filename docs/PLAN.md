@@ -289,8 +289,8 @@ Found by a few searches, not a systematic review. Check every entry before citin
 - Smart HPA, arXiv 2403.07909
 
 ## Next steps
-1. On the lab machine, install KEDA and pass the set-up checks in `pilot/README.md`.
-2. Load-test both app versions, set v2's rule count and the peak rate, and measure both versions' costs in the sandbox.
-3. Tune every autoscaler on seeds 101 and 102, then commit the settings.
-4. Run the noise tests, then the pilot, then `judge.py`.
-5. Build and test the second round.
+Done: set-up checks, load tests, peak rate, cost measurements and tuning.
+1. On the idle laptop, repeat the four tuning runs and the failed noise check, then commit the settings.
+2. Run the pilot, apply `judge.py`, draw the graphs and report the result.
+3. Build and test the second round.
+4. Settle the main study's method changes, workloads and deciding measures, then run it.

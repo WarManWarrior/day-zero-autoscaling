@@ -92,11 +92,40 @@ These set up the pilot. None of them compares autoscalers.
 - **The interference check failed.** A second load generator on the load processors changed the app's p95 latency and CPU per
   request by more than the 5% limit, twice: +12.9% and +9.9%, then +10.8% and +8.9% with more memory free. The cause is not
   known.
-- **Identical runs repeat closely:** two noise runs differed by 0.1% or less in p95 latency and CPU per request.
+- **Identical runs agreed at first, then not.** Two noise runs early on 27 December differed by 0.1% or less. Two more at midday,
+  with the laptop in use, brought the spread to 37.0% in p95 latency and 18.1% in CPU per request, against a 10% limit. The
+  campaign stopped. That pair is repeated once on an idle laptop; `docs/PLAN.md` has the details.
 - Everything ran in Docker inside WSL's Ubuntu, not in Docker Desktop.
 
+### Practice runs: tuning (27 December 2026)
+**These pick settings. They are not results** and don't show which autoscaler is better: first launch only, two runs per setting,
+some made while the laptop was in use. Time short is the average number of seconds, out of 600, without enough pods. CPU is
+relative to the ideal; settings above 1.35 are ruled out.
+
+| Autoscaler | Setting | Time short | CPU |
+| --- | --- | --- | --- |
+| `hpa_cpu` | 60% (r) | 76.5 s | 1.72 |
+| | 70% | 134 s | 1.31 |
+| | **80%** (r) | 119 s | 1.25 |
+| `hpa_rate` | 252/s | 38 s | 1.44 |
+| | **291/s** | 42.5 s | 1.23 |
+| | 330/s | 54 s | 0.99 |
+| `prophet` | 15 s ahead (r) | 129 s | 1.58 |
+| | **25 s ahead** | 116 s | 1.58 |
+| | 35 s ahead (r) | 111.5 s | 1.78 |
+| `ours` | 0.65 (n) | 7 s | 1.31 |
+| | **0.75** (n) | 6.5 s | 1.24 |
+| | 0.85 | 14 s | 1.03 |
+| `reactive_costs` | **0.65** | 30.5 s | 1.24 |
+| | 0.75 (n) | 42 s | 1.20 |
+| | 0.85 | 53 s | 0.99 |
+
+Bold: chosen by the tuning rule. (r): one of its two runs fell in the disturbed period and is repeated before the pilot, so the
+choices for `hpa_cpu` and `prophet` may change. (n): at least one run fell in that period but isn't repeated; `docs/PLAN.md` says
+why. Prophet went over the CPU limit at every setting, so the rule took the one using the least CPU.
+
 ## What has been checked
-No experiment has been run. These are set-up checks on a throwaway k3s v1.35.5 cluster in a cloud container, with shortened
+No pilot run has been made. These are set-up checks on a throwaway k3s v1.35.5 cluster in a cloud container, with shortened
 load, a 2 s start delay and made-up costs. Their numbers say nothing about which autoscaler is better.
 
 - `run_one.sh` completed for `ours` and `prophet` at a release, `prophet` and `reactive_costs` at first launch, `hpa_cpu`

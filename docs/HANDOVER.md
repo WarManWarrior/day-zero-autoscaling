@@ -10,7 +10,8 @@ autoscaler work well from the first minutes.
 The base paper is Ahmad et al., *Journal of Systems & Software* 225 (2025) 112390,
 [doi 10.1016/j.jss.2025.112390](https://doi.org/10.1016/j.jss.2025.112390).
 
-**State:** the pilot is built. No pilot run has been judged, so nothing here shows that the method is better. Check
+**State:** the pilot is built and tuned. No pilot run has been made, so nothing here shows that the method is better. The tuning
+runs only pick settings. The last check before the pilot failed while the laptop was in use, and is repeated once. Check
 `pilot/runs/` and the newest pull requests for anything later than this file.
 
 ## Where things are
@@ -23,6 +24,7 @@ The base paper is Ahmad et al., *Journal of Systems & Software* 225 (2025) 11239
 | `pilot/controllers/` | The autoscalers written for this project |
 | `pilot/campaign.py` | Runs every stage of the pilot unattended |
 | `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits, and what the method needs before it can run on it |
+| `pilot/plot.py`, `docs/graphs/` | Draws the graphs from the saved files, and the graphs drawn so far |
 | `prior/` | Earlier simulations. Not evidence |
 | `CLAUDE.md` | The research rules |
 
@@ -129,7 +131,11 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 ## Known limits
 - One synthetic app, one computer, one start-up time (about 15 s) and one load shape.
 - On Windows, keeping the load generator off the cluster's processors works only partly. The check of
-  this failed (about 10% against a 5% limit). `docs/PLAN.md` records why the pilot went ahead.
+  this failed (about 10% against a 5% limit). `docs/PLAN.md` records why the pilot goes ahead.
+- The laptop must be left unused during runs. Identical runs differed by up to 37% while it was in use.
+- Pods slow each other down on one computer. Costs are measured on one pod, so the method can ask for too few. We predict
+  that this makes it fail the release half of the pilot; `docs/PLAN.md` has the arithmetic.
+- The pilot doesn't test falling traffic, memory or several services.
 - The forecast covers only about the first 33 s of a steady ramp. Its 15% threshold was chosen with a simulation.
 - Route costs are never corrected from live traffic. If the sandbox is wrong, so is the scaling.
 - CPU readings arrive about every 15 s, which handicaps the two CPU-based autoscalers. That is how Kubernetes works, and
@@ -142,12 +148,19 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 | Do the study here; add the method to CloudForge only once there are results | Keeps CloudForge stable |
 | Recreate Prophet from the paper instead of using its code | The code did not run and has no licence |
 | Add `reactive_costs` | Separates the value of measuring from the value of forecasting |
+| First launch is the main claim; the costlier release is a smaller second test | The idea is clearest where there is no history |
+| Keep our tuned setting although we predict it fails at the release | Changing it now would be choosing the answer |
+| Repeat only the competitors' disturbed tuning runs | Any harm from the disturbance then falls on our method |
 | Keep the 15% growth rule over 5 s | Longer windows used more CPU for no gain in simulation |
 | Give up on a queued request after 1 s | Otherwise a slow autoscaler exhausts the load generator and its run is discarded |
 
 ## What comes next
-1. Finish the pilot and apply the rule.
-2. If it passes: the main study in `docs/PLAN.md`, with at least 10 runs per case, a realistic multi-service app, more
-   start-up times, and Smart HPA. Claiming to beat ProSmart HPA needs several services, a recreated sharing step and the
-   base paper's own CPU measures.
-3. If it misses: explain why, change the method, and run a new round.
+`docs/PLAN.md` has the full version of each step.
+1. Repeat four tuning runs and the failed noise check, freeze the settings, run the pilot and apply the rule.
+2. Whatever the result, a separately reported second round: costs measured with several pods running together, and a check
+   against live CPU.
+3. Extend the method to several services and to memory. The [test shop](../shop/README.md) is ready for this, but
+   `day_zero.py` can't run it yet.
+4. The main study: the base paper's 600 users, a replayed real traffic trace, falling traffic, an Ursa-style competitor and
+   Smart HPA, with at least 10 runs per case. Its deciding measures are fixed in writing first. Claiming to beat ProSmart HPA
+   needs several services, a recreated sharing step and the base paper's own CPU measures.

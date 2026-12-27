@@ -20,4 +20,5 @@ Read these before starting work:
 - Do not commit the base paper's PDF: it is the publisher's copy. Cite it by DOI.
 
 ## Status
-No experiment has been run in this repository. Next: the pilot in `docs/PLAN.md`.
+Load tests, cost measurements and tuning runs exist. No pilot run has been made, so there are no results. Next: repeat the failed
+noise check, then the pilot in `docs/PLAN.md`.
