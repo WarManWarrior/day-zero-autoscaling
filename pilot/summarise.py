@@ -1,0 +1,147 @@
+"""Turn the raw run folders into numbered, readable results. Reads the raw data and never changes it. Standard library only.
+
+usage: python3 summarise.py        (from this folder; writes results/, which can be deleted and rebuilt)
+results/README.md          every run in the order it was made, with its main numbers and a link to its page
+results/runs.csv           the same table for a spreadsheet
+results/runs/NNN-name.md   one page per run: what was tested, the outcome, and a chart; NNN is the order of starting
+Seconds short and CPU come from judge.py, so they match the verdict. Results of pilot runs stay hidden until all
+50 are finished, so that nobody can act on half of the pilot.
+"""
+import csv
+import json
+import shutil
+import time
+from pathlib import Path
+
+import campaign
+import judge
+
+OUT = Path("results")
+KIND = {"overload": "Overload check", "capacity": "Load test", "interference": "Interference check", "history": "Prophet's history",
+        "noise": "Noise check", "noise-failed": "Noise check (failed, kept)", "tuning": "Tuning",
+        "tuning-disturbed": "Tuning (laptop in use, set aside)", "smoke": "Trial run", "runs": "PILOT", "discarded": "Discarded"}
+NAME = {"hpa_cpu": "HPA on CPU", "hpa_rate": "HPA on request rate", "prophet": "Prophet", "ours": "Ours",
+        "reactive_costs": "Ours without the forecast", "fixed": "Fixed pods", "record_history": "Recording for Prophet"}
+TEST = {"launch": "First launch", "release": "Release of v2", "flat": "Steady load", "history": "Past traffic"}
+
+
+def read(run):
+    kind = run.parts[0]
+    sit, arm, seed = run.parts[-3:] if kind != "discarded" else run.name.split("-", 1)[1].rsplit("-", 3)[1:]
+    last = (run / "env.txt").read_text().strip().splitlines()[-1]
+    env = dict(p.split("=", 1) for p in last.split() if "=" in p)
+    r = {"kind": kind, "test": sit, "autoscaler": arm, "seed": seed, "start": float((run / "start.txt").read_text()),
+         "folder": run.as_posix(), "peak": env.get("PEAK", ""), "pods": env.get("REPLICAS", ""), "version": env.get("VERSION", "v1"),
+         "valid": not (run / "INVALID").exists() and kind != "discarded"}
+    r["finished"] = (run / "done").exists() or kind in ("smoke", "discarded")
+    r["setting"] = run.parts[1].split("-")[-1] if kind.startswith("tuning") else ""
+    try:
+        m = json.loads((run / "k6-summary.json").read_text())["metrics"]
+        r.update(p95=m["http_req_duration"]["values"]["p(95)"], median=m["http_req_duration"]["values"]["med"],
+                 failed=m["http_req_failed"]["values"]["rate"] * 100, requests=m["http_reqs"]["values"]["count"])
+    except (OSError, KeyError, ValueError):
+        pass
+    return r
+
+
+def measure(r, cap):
+    if r["test"] not in ("launch", "release") or not r["valid"]:
+        return
+    run = Path(r["folder"])
+    r["short"], r["cores"] = judge.score(run, cap)
+    knots, rows = json.loads((run / "knots.json").read_text()), {}
+    for x in csv.DictReader((run / "pods.csv").open()):
+        rows[int(float(x["epoch"]) - r["start"] + 1000) - 1000] = x
+    r["series"], x = [], None
+    for t in range(judge.WINDOW):
+        x = rows.get(t, x) or next(rows[t - k] for k in range(1, 4) if t - k in rows)
+        ready = {v: int(x[f"ready_{v}"]) for v in ("v1", "v2")}
+        n, rate = sum(ready.values()), judge.line(knots, t)
+        carry = min((judge.line([[0, 0]] + cap[v], n) for v, k in ready.items() if k), default=0)
+        r["series"].append((t, rate, carry, judge.is_short(rate, ready, cap), n))
+
+
+def chart(r, path):
+    top = max(max(s[1], s[2]) for s in r["series"]) * 1.1
+    x, y = (lambda t: 60 + t * 1.1), (lambda v: 260 - 220 * v / top)
+    bad = "".join(f'<rect x="{x(t):.1f}" y="40" width="1.3" height="220" fill="#f6c9c4"/>' for t, _, _, s, _ in r["series"] if s)
+    path_of = lambda i: " ".join(f"{x(s[0]):.1f},{y(s[i]):.1f}" for s in r["series"])
+    ticks = "".join(f'<text x="{x(t):.0f}" y="278" text-anchor="middle">{t // 60}</text>' for t in range(0, 601, 60))
+    ticks += "".join(f'<text x="54" y="{y(v) + 4:.0f}" text-anchor="end">{v}</text><path d="M60 {y(v):.0f}H720" stroke="#ddd"/>'
+                     for v in range(0, int(top), 500))
+    path.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 310" font-family="sans-serif" font-size="12" fill="#333">
+<rect width="740" height="310" fill="#fff"/>{bad}{ticks}
+<polyline points="{path_of(2)}" fill="none" stroke="#1f6fb4" stroke-width="2"/>
+<polyline points="{path_of(1)}" fill="none" stroke="#222" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="60" y="16">Requests per second: <tspan fill="#1f6fb4">blue line = what the ready pods can carry</tspan>, black dashes = the load sent</text>
+<text x="60" y="32" fill="#a33">Red background = short of capacity</text><text x="390" y="300" text-anchor="middle">Minutes since the test began</text></svg>''', encoding="utf-8")
+
+
+def title(r):
+    who = NAME.get(r["autoscaler"], r["autoscaler"])
+    if r["autoscaler"] == "fixed":
+        who = f"{r['pods'] or '?'} fixed pod{'' if r['pods'] == '1' else 's'}, {r['version']}"
+        if r["kind"] == "interference":
+            who += ", load on other processors: " + ("yes" if "busy" in r["folder"] else "no")
+    return who + (f", setting {r['setting']}" if r["setting"] else "")
+
+
+def show(r, key, form, hidden):
+    return "hidden" if hidden else form.format(r[key]) if key in r else "-"
+
+
+def main():
+    state = campaign.load_state()
+    cap = campaign.judge_capacity(state)
+    runs = sorted((read(p.parent) for p in Path(".").rglob("start.txt") if p.parts[0] in KIND and p.read_text().strip()), key=lambda r: r["start"])
+    done = sum(r["kind"] == "runs" and r["finished"] for r in runs)
+    shutil.rmtree(OUT, ignore_errors=True)
+    (OUT / "runs").mkdir(parents=True)
+    index, table = [], []
+    for i, r in enumerate(runs, 1):
+        hidden = r["kind"] == "runs" and done < 50
+        name = f"{i:03d}-{r['kind']}-{r['test']}-{r['autoscaler']}{'-' + r['setting'] if r['setting'] else ''}-seed{r['seed']}"
+        if r["finished"] and not hidden:
+            measure(r, cap)
+        note = "not finished" if not r["finished"] else "ok" if r["valid"] else "not valid: kept, not counted"
+        if r["kind"] == "capacity" and not r["valid"]:
+            note = "load generator could not keep up: rate counted as too high"
+        when = time.strftime("%d %b %H:%M", time.gmtime(r["start"] + 19800))
+        cells = [show(r, "short", "{} s", hidden), show(r, "cores", "{:.0f}", hidden), show(r, "p95", "{:.1f} ms", hidden),
+                 show(r, "failed", "{:.2f}%", hidden), show(r, "requests", "{:,}", hidden)]
+        index.append(f"| [{i:03d}](runs/{name}.md) | {when} | {KIND[r['kind']]} | {TEST.get(r['test'], r['test'])} | {title(r)} | "
+                     f"{r['seed']} | {r['peak']}/s | {' | '.join(cells[:4])} | {note} |")
+        table.append([i, when, KIND[r["kind"]], r["test"], r["autoscaler"], r["setting"], r["pods"], r["version"], r["seed"], r["peak"],
+                      *("" if hidden else r.get(k, "") for k in ("short", "cores", "p95", "median", "failed", "requests")), note, r["folder"]])
+        page = [f"# Run {i:03d}: {title(r)}", "", f"**{KIND[r['kind']]}** · {TEST.get(r['test'], r['test'])} · seed {r['seed']} · peak "
+                f"{r['peak']} requests/s · started {when} India time · {note}", ""]
+        if hidden:
+            page += ["The result is hidden until all 50 pilot runs are finished."]
+        else:
+            if "short" in r:
+                page += [f"**The app was short of capacity for {r['short']} of {judge.WINDOW} seconds.**", ""]
+            page += ["| Measure | Value |", "| --- | --- |", f"| Seconds short of capacity | {cells[0]} |", f"| CPU set aside (core-seconds) | {cells[1]} |",
+                     f"| 95% of requests were faster than | {cells[2]} |", f"| Failed requests | {cells[3]} |", f"| Requests sent | {cells[4]} |"]
+            if "series" in r:
+                page += [f"| Most pods ready | {max(s[4] for s in r['series'])} |", "", f"![Capacity against load]({name}.svg)"]
+                chart(r, OUT / "runs" / f"{name}.svg")
+        page += ["", f"Raw data: [`{r['folder']}`](../../{r['folder']})"]
+        (OUT / "runs" / f"{name}.md").write_text("\n".join(page) + "\n", encoding="utf-8")
+    head = ["No.", "Started (IST)", "Purpose", "Test", "What was tested", "Seed", "Peak load", "Short of capacity", "CPU set aside", "p95 latency", "Failed", "Status"]
+    (OUT / "README.md").write_text("\n".join([
+        "# Results of every run, in order", "", "Built from the raw data by `summarise.py`. Open a number to see that run's page and chart.", "",
+        f"- **Pilot progress:** {done} of 50 runs finished." + ("" if done >= 50 else " Pilot results stay hidden until all 50 are finished."),
+        "- **Only rows marked PILOT are evidence for the comparison.** Tuning chose the settings; the other runs checked the set-up.",
+        "- **Short of capacity:** seconds, out of 600, when the ready pods could not carry the load. Lower is better.",
+        "- **CPU set aside:** core-seconds reserved for pods. Lower is cheaper.",
+        "- **p95 latency:** 95% of requests were answered faster than this. **-** means the measure doesn't apply to that run.",
+        "- The overall verdict comes from `python3 judge.py runs`. For a spreadsheet, open `runs.csv`.", "",
+        "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), *index]) + "\n", encoding="utf-8")
+    with (OUT / "runs.csv").open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([["no", "started_ist", "purpose", "test", "autoscaler", "setting", "fixed_pods", "version", "seed", "peak_per_s", "seconds_short",
+                                  "cpu_core_seconds", "p95_ms", "median_ms", "failed_percent", "requests", "status", "raw_data"], *table])
+    print(f"{len(runs)} runs written to {OUT}/README.md; pilot {done} of 50")
+
+
+if __name__ == "__main__":
+    main()
