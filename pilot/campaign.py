@@ -169,6 +169,8 @@ def spread(values):
 
 def interference(state):
     """Does more load on processors 10-13 slow the app on 0-9?"""
+    if "interference" in state:
+        return check_interference(state)
     rate, seen = round(0.7 * state["capacity"]["v1"]["8"]), {"quiet": [], "busy": []}
     cfg = Path("interference").resolve()
     cfg.mkdir(exist_ok=True)
@@ -192,8 +194,18 @@ def interference(state):
     state["interference"] = {**seen, "change_p95": change[0], "change_cpu_per_request": change[1]}
     save(state)
     say(f"INTERFERENCE: p95 {change[0]:+.1%}, CPU per request {change[1]:+.1%}")
-    if max(map(abs, change)) > 0.05:
+    check_interference(state)
+
+
+def check_interference(state):
+    """Also runs on a restart, so a failed check can't be skipped by accident. Going ahead after a failure needs an "accepted" entry
+    in prep.json saying who decided, when and why. It is committed with the settings and must be reported."""
+    result = state["interference"]
+    if max(abs(result["change_p95"]), abs(result["change_cpu_per_request"])) <= 0.05:
+        return
+    if not result.get("accepted"):
         raise SystemExit("STOPPED: the load generator affects the app by more than 5%")
+    say(f"INTERFERENCE failed its limit; going ahead: {result['accepted']}")
 
 
 def noise(state, numbers):
@@ -304,8 +316,7 @@ def main():
     for version in ("v1", "v2"):
         if not Path(f"costs/{version}.json").exists():
             sh(os.environ.get("COST_PYTHON", sys.executable), "controllers/measure_costs.py", version, env=cost_env())
-    if "interference" not in state:
-        interference(state)
+    interference(state)
     if not Path("history/v1-cpu.csv").exists():
         out = run("history", "history", "record_history", 103, state["peak"])
         shutil.copy(out / "v1-cpu.csv", "history/v1-cpu.csv")

@@ -44,3 +44,11 @@ def test_cpu_per_request_reads_cadvisor_lines(tmp_path):
     metrics = {k: {"values": values} for k in ("http_req_duration", "http_req_failed", "http_reqs")}
     (tmp_path / "k6-summary.json").write_text(json.dumps({"metrics": metrics}))
     assert campaign.cpu_per_request(tmp_path) == pytest.approx(0.01)
+
+
+def test_a_failed_interference_check_stops_restarts_until_it_is_accepted():
+    state = {"interference": {"change_p95": 0.108, "change_cpu_per_request": 0.089}}
+    with pytest.raises(SystemExit, match="more than 5%"):
+        campaign.interference(state)
+    state["interference"]["accepted"] = "who, when and why"
+    campaign.interference(state)
