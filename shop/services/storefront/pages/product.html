@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% set p = products[0] %}{% block title %}{{ products[0].name }}{% endblock %}{% block main %}
+<div class="one"><div class="swatch {{ p.shelf }}" aria-hidden="true">{{ p.name[0] }}</div>
+<div><h1>{{ p.name }}</h1><p>{{ p.about }}</p><p class="price">{{ p.shown }}</p>
+<form action="/cart/add" method="post"><input type="hidden" name="product" value="{{ p.id }}">
+<label>Quantity <input type="number" name="quantity" value="1" min="1" max="10"></label> <button>Add to cart</button></form>
+<h2>Bought it? Add a photo</h2>
+<form action="/photo" method="post"><label>Sample photo <select name="photo"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label> <button>Add photo</button></form></div></div>
+<h2>Shoppers like you also bought</h2>
+{% with shown = products[1:] %}{% include "grid.html" %}{% endwith %}
+{% endblock %}
