@@ -3,10 +3,9 @@
 usage: python3 summarise.py        (from this folder; writes results/, and rebuilds results/runs/ each time)
 results/index.html         open this in a browser: every run in order, with its chart and main numbers
 results/README.md          every run in the order it was made, with its main numbers and a link to its page
-results/graphs/            the comparison graphs, drawn afterwards by "plot.py all"; run it again after every rebuild
 results/runs.csv           the same table for a spreadsheet
 results/runs/NNN-name.md   one page per run: what was tested, the outcome, and a chart; NNN is the order of starting
-results/graphs/            comparison graphs, drawn by plot.py; this script lists them and leaves them alone
+results/graphs/            comparison graphs, drawn by "plot.py all"; run that first, because index.html shows what is there
 Seconds short and CPU come from judge.py, so they match the verdict. Results of pilot runs stay hidden until all
 50 are finished, so that nobody can act on half of the pilot.
 """
@@ -177,6 +176,7 @@ def main():
     if done >= 50:
         graphs += [("Pilot: time short and CPU used", "summary"), ("Pilot: response times and failures", "supporting"),
                    ("Pilot: every first launch over time", "over-time-launch"), ("Pilot: every release over time", "over-time-release")]
+    graphs = [(text, file) for text, file in graphs if (OUT / "graphs" / f"{file}.png").exists()]      # only what plot.py has drawn
     (OUT / "README.md").write_text("\n".join([
         "# Results of every run, in order", "", "Built from the raw data by `summarise.py`. Open a number to see that run's page and chart.", "",
         f"- **Pilot progress:** {done} of 50 runs finished." + ("" if done >= 50 else " Pilot results stay hidden until all 50 are finished."),
@@ -187,12 +187,11 @@ def main():
         "- The overall verdict comes from `python3 judge.py runs`. For a spreadsheet, open `runs.csv`.", "",
         "## Comparison graphs", *(f"- [{text}](graphs/{file}.png)" for text, file in graphs), "", "## Every run", "",
         "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), *index]) + "\n", encoding="utf-8")
-    graphs = "".join(f'<section><h2>{html.escape(g.stem)}</h2><img loading="lazy" alt="" src="graphs/{g.name}"></section>'
-                     for g in sorted((OUT / "graphs").glob("*.svg")))
+    pictures = "".join(f'<section><h2>{html.escape(text)}</h2><img loading="lazy" alt="" src="graphs/{file}.png"></section>' for text, file in graphs)
     (OUT / "index.html").write_text(f'''<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Results of every run</title>
 <style>body{{font:15px sans-serif;max-width:800px;margin:2em auto;padding:0 1em;color:#222}}section{{border-top:1px solid #ccc;padding:.5em 0}}h2{{font-size:1.1em}}img{{width:100%}}</style>
 <h1>Results of every run, in order</h1><p>Pilot progress: {done} of 50 runs finished.{"" if done >= 50 else " Pilot results stay hidden until all 50 are finished."}
-Only runs marked PILOT are evidence for the comparison. The same numbers are in README.md and runs.csv.</p>{graphs}{"".join(cards)}</html>''', encoding="utf-8")
+Only runs marked PILOT are evidence for the comparison. The same numbers are in README.md and runs.csv.</p>{pictures}{"".join(cards)}</html>''', encoding="utf-8")
     with (OUT / "runs.csv").open("w", newline="", encoding="utf-8") as f:
         csv.writer(f).writerows([["no", "started_ist", "purpose", "test", "autoscaler", "setting", "fixed_pods", "version", "seed", "peak_per_s", "seconds_short",
                                   "cpu_core_seconds", "p95_ms", "median_ms", "failed_percent", "requests", "status", "raw_data"], *table])
