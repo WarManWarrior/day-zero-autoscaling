@@ -272,6 +272,20 @@ request than the same setting on the other seed. Pairs outside that period agree
 
 The repeats run on the idle laptop, just before the repeated noise check.
 
+### When a run is rejected because its autoscaler stopped (written 27 December 2026, before any pilot run)
+Until now a run counted even if its autoscaler had crashed or could no longer read its metrics. The same demand now holds for all five:
+it must still be working when the load ends.
+
+- **HPA on CPU and on request rate:** Kubernetes must report the autoscaler as active (`ScalingActive`) at the end.
+- **Prophet, ours and `reactive_costs`:** the log must show a decision at least every 60 s of the 10 measured minutes. They normally
+  decide every 5 s.
+
+How well an autoscaler scaled plays no part. A rejected run is kept with its reason and repeated; three in a row stop the pilot. The
+number of rejected runs and their reasons are reported for each autoscaler, because crashing is a weakness too.
+
+**Limits:** a Kubernetes autoscaler that lost its metrics for a while and recovered is not rejected, since that can happen normally
+just after a release.
+
 ## Second round, after the pilot (agreed by the owner, 27 December 2026)
 Planned before any pilot run and done whether the pilot passes or fails. It changes the method, so its results are reported
 separately and never replace the pilot's.
