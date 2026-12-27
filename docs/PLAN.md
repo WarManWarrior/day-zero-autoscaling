@@ -199,6 +199,21 @@ spare room it settles one pod too low. `reactive_costs` has the same weakness. T
 reveal it. **If tuning picks 0.75 or 0.85, we expect the method to fail the rule at the release.** The fixes would be to learn
 the correction from live CPU readings, or to measure at several pod counts, each in a new, separately labelled round.
 
+### Noise check failed, and one repeat allowed (written 27 December 2026, before any pilot run)
+Four identical runs must agree within 10%. They didn't: p95 latency differed by 37.0% and CPU per request by 18.1%.
+
+| Noise run | Started (IST) | p95 | CPU per request | Failed requests |
+| --- | --- | --- | --- | --- |
+| 1 | 06:28 | 3.44 ms | 1.536 ms | 0% |
+| 2 | 06:40 | 3.44 ms | 1.536 ms | 0% |
+| 3 | 13:05 | 3.60 ms | 1.587 ms | 0% |
+| 4 | 13:17 | 4.74 ms | 1.818 ms | 0.065% |
+
+The likely cause is that the laptop was in use: another program was opened during run 4, and the app's CPU use rose within the
+same minute. That is not proven. Claude decided to repeat runs 3 and 4 **as a pair, once**, on an idle laptop, checked together
+with runs 1 and 2 against the same 10% limit. The failed pair is kept and reported. If the check fails again, the pilot doesn't
+start on this set-up. The load on the laptop from other programs is logged from here on, for reporting only.
+
 ## Related work to read first
 Found by a few searches, not a systematic review. Check every entry before citing it.
 - *Autoscaling Stateful Microservices Under Variable Load and Traffic Uncertainty* (ResearchGate 404086525).
