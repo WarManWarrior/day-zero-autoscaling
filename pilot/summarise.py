@@ -3,6 +3,7 @@
 usage: python3 summarise.py        (from this folder; writes results/, and rebuilds results/runs/ each time)
 results/index.html         open this in a browser: every run in order, with its chart and main numbers
 results/README.md          every run in the order it was made, with its main numbers and a link to its page
+results/graphs/            the comparison graphs, drawn afterwards by "plot.py all"; run it again after every rebuild
 results/runs.csv           the same table for a spreadsheet
 results/runs/NNN-name.md   one page per run: what was tested, the outcome, and a chart; NNN is the order of starting
 results/graphs/            comparison graphs, drawn by plot.py; this script lists them and leaves them alone
@@ -40,8 +41,9 @@ def read(run):
     r["setting"] = run.parts[1].split("-")[-1] if kind.startswith("tuning") else ""
     try:
         m = json.loads((run / "k6-summary.json").read_text())["metrics"]
-        r.update(p95=m["http_req_duration"]["values"]["p(95)"], median=m["http_req_duration"]["values"]["med"],
-                 failed=m["http_req_failed"]["values"]["rate"] * 100, requests=m["http_reqs"]["values"]["count"])
+        # A release run also has 5 minutes of v1 before the release: use only the measured minutes where k6 kept them apart.
+        took, failed = (m.get(k + "{phase:measured}", m[k])["values"] for k in ("http_req_duration", "http_req_failed"))
+        r.update(p95=took["p(95)"], median=took["med"], failed=failed["rate"] * 100, requests=m["http_reqs"]["values"]["count"])
     except (OSError, KeyError, ValueError):
         pass
     return r
@@ -155,7 +157,7 @@ def main():
             if "short" in r:
                 page += [f"**The app was short of capacity for {r['short']} of {judge.WINDOW} seconds.**", ""]
             page += ["| Measure | Value |", "| --- | --- |", f"| Seconds short of capacity | {cells[0]} |", f"| CPU set aside (core-seconds) | {cells[1]} |",
-                     f"| 95% of requests were faster than | {cells[2]} |", f"| Failed requests | {cells[3]} |", f"| Requests sent | {cells[4]} |"]
+                     f"| 95% of requests were faster than | {cells[2]} |", f"| Failed requests | {cells[3]} |", f"| Requests sent, whole run | {cells[4]} |"]
             if "series" in r:
                 page += [f"| Most pods ready | {max(s[4] for s in r['series'])} |"]
             if r.get("series") or r.get("steady"):
@@ -170,6 +172,11 @@ def main():
         page += ["", f"Raw data: [`{r['folder']}`](../../{r['folder']})"]
         (OUT / "runs" / f"{name}.md").write_text("\n".join(page) + "\n", encoding="utf-8")
     head = ["No.", "Started (IST)", "Purpose", "Test", "What was tested", "Seed", "Peak load", "Short of capacity", "CPU set aside", "p95 latency", "Failed", "Status"]
+    graphs = [("What each number of pods can carry", "capacity"), ("The noise and interference checks", "checks"),
+              ("Tuning: every setting tried (practice, not results)", "tuning-practice")]
+    if done >= 50:
+        graphs += [("Pilot: time short and CPU used", "summary"), ("Pilot: response times and failures", "supporting"),
+                   ("Pilot: every first launch over time", "over-time-launch"), ("Pilot: every release over time", "over-time-release")]
     (OUT / "README.md").write_text("\n".join([
         "# Results of every run, in order", "", "Built from the raw data by `summarise.py`. Open a number to see that run's page and chart.", "",
         f"- **Pilot progress:** {done} of 50 runs finished." + ("" if done >= 50 else " Pilot results stay hidden until all 50 are finished."),
@@ -178,6 +185,7 @@ def main():
         "- **CPU set aside:** core-seconds reserved for pods. Lower is cheaper.",
         "- **p95 latency:** 95% of requests were answered faster than this. **-** means the measure doesn't apply to that run.",
         "- The overall verdict comes from `python3 judge.py runs`. For a spreadsheet, open `runs.csv`.", "",
+        "## Comparison graphs", *(f"- [{text}](graphs/{file}.png)" for text, file in graphs), "", "## Every run", "",
         "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), *index]) + "\n", encoding="utf-8")
     graphs = "".join(f'<section><h2>{html.escape(g.stem)}</h2><img loading="lazy" alt="" src="graphs/{g.name}"></section>'
                      for g in sorted((OUT / "graphs").glob("*.svg")))

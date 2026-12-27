@@ -1,6 +1,7 @@
 """Draw the pilot's graphs from the raw files. Needs matplotlib.
 
-usage: python plot.py runs RUNS_DIR OUT_DIR       every run over time, then time short, CPU, latency and failures
+usage: python plot.py all [OUT_DIR]               from this folder: every graph the data allows, into results/graphs
+       python plot.py runs RUNS_DIR OUT_DIR       every run over time, then time short, CPU, latency and failures
        python plot.py tuning prep.json OUT_DIR    the tuning runs, labelled as practice
        python plot.py capacity RUNS_DIR/capacity.json OUT_DIR
 Add --note "text" to print a warning on every graph, for example for made-up data.
@@ -191,8 +192,26 @@ def tuning(prep, out, note):
     save(fig, out, "tuning-practice", "Practice runs used to pick settings: first launch only, two runs each. Not results", note)
 
 
-def capacity_graph(path, out, note):
-    capacity = json.loads(path.read_text())
+def checks(prep, out, note):
+    """The set-up checks, failed ones included. Each is a pair: p95 in ms and CPU seconds per request."""
+    state = json.loads(prep.read_text())
+    rows = {"Noise: identical runs": list(state.get("noise", {}).values()),
+            "Noise: failed pair, set aside": list(state.get("noise_failed", {}).get("values", {}).values()),
+            "Interference: load processors quiet": state.get("interference", {}).get("quiet", []),
+            "Interference: load processors busy": state.get("interference", {}).get("busy", [])}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.4), sharey=True, layout="constrained")
+    for ax, i, scale, label in ((axes[0], 0, 1, "95th percentile response time (ms)"), (axes[1], 1, 1000, "CPU per request (ms)")):
+        for y, runs in enumerate(reversed(rows.values())):
+            ax.scatter([r[i] * scale for r in runs], [y] * len(runs), s=60, color=BLUE, alpha=0.6, edgecolors="white", linewidths=1, zorder=3)
+        ax.set_yticks(range(len(rows)), reversed(rows), color=INK)
+        ax.set_ylim(-0.5, len(rows) - 0.5)
+        ax.set_xlim(0, 1.08 * max(r[i] * scale for runs in rows.values() for r in runs))
+        ax.set_xlabel(label)
+    fig.supxlabel("One dot per run. Limits: identical runs within 10% of each other; quiet and busy averages within 5%.", fontsize=8, color=SOFT)
+    save(fig, out, "checks", "Set-up checks: dots in a group should sit on top of each other", note)
+
+
+def capacity_graph(capacity, out, note):
     fig, ax = plt.subplots(figsize=(7, 4.4), layout="constrained")
     for version, name, c in (("v1", "Version 1", BLUE), ("v2", "Version 2 (costlier)", ORANGE)):
         pods, rate = zip(*capacity[version])
@@ -210,24 +229,39 @@ def capacity_graph(path, out, note):
     save(fig, out, "capacity", "Load tests: what a fixed number of pods can carry", note)
 
 
+def all_runs(root, out, note):
+    capacity = json.loads((root / "capacity.json").read_text())
+    situations = [s for s in SITUATIONS if (root / s).exists()]
+    for s in situations:
+        over_time(root, s, capacity, out, note)
+    summary(root, situations, capacity, out, note)
+    supporting(root, situations, out, note)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=["runs", "tuning", "capacity"])
-    p.add_argument("source", type=Path)
-    p.add_argument("out", type=Path)
+    p.add_argument("what", choices=["all", "runs", "tuning", "capacity"])
+    p.add_argument("source", type=Path, nargs="?", default=Path("results/graphs"))
+    p.add_argument("out", type=Path, nargs="?")
     p.add_argument("--note", default="")
     a = p.parse_args()
-    if a.what == "tuning":
+    if a.what == "all":
+        prep, state = Path("prep.json"), json.loads(Path("prep.json").read_text())
+        capacity_graph({v: sorted([int(n), rate] for n, rate in c.items()) for v, c in state["capacity"].items()}, a.source, a.note)
+        checks(prep, a.source, a.note)
+        if "chosen" in state:
+            tuning(prep, a.source, a.note)
+        # As in summarise.py: no pilot graph until every run is in.
+        if len(list(Path("runs").glob("*/*/*/done"))) >= 50:
+            all_runs(Path("runs"), a.source, a.note)
+    elif a.out is None:
+        p.error("OUT_DIR is missing")
+    elif a.what == "tuning":
         tuning(a.source, a.out, a.note)
     elif a.what == "capacity":
-        capacity_graph(a.source, a.out, a.note)
+        capacity_graph(json.loads(a.source.read_text()), a.out, a.note)
     else:
-        capacity = json.loads((a.source / "capacity.json").read_text())
-        situations = [s for s in SITUATIONS if (a.source / s).exists()]
-        for s in situations:
-            over_time(a.source, s, capacity, a.out, a.note)
-        summary(a.source, situations, capacity, a.out, a.note)
-        supporting(a.source, situations, a.out, a.note)
+        all_runs(a.source, a.out, a.note)
 
 
 if __name__ == "__main__":

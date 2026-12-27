@@ -24,7 +24,7 @@ runs only pick settings. The last check before the pilot failed while the laptop
 | `pilot/controllers/` | The autoscalers written for this project |
 | `pilot/campaign.py` | Runs every stage of the pilot unattended |
 | `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits, and what the method needs before it can run on it |
-| `pilot/plot.py`, `docs/graphs/` | Draws the graphs from the saved files, and the graphs drawn so far |
+| `pilot/results/` | Every run in order with a page each, and the graphs. Rebuilt by `summarise.py` and `plot.py`; added after the pilot |
 | `prior/` | Earlier simulations. Not evidence |
 | `CLAUDE.md` | The research rules |
 
