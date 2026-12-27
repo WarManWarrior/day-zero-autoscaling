@@ -214,6 +214,20 @@ same minute. That is not proven. Claude decided to repeat runs 3 and 4 **as a pa
 with runs 1 and 2 against the same 10% limit. The failed pair is kept and reported. If the check fails again, the pilot doesn't
 start on this set-up. The load on the laptop from other programs is logged from here on, for reporting only.
 
+### Four tuning runs repeated (written 27 December 2026, before repeating them)
+Tuning also ran while the laptop was in use. Of the eight runs started between 11:12 and 12:39 IST, five used 16-31% more CPU per
+request than the same setting on the other seed. Pairs outside that period agree within about 5%. The cause isn't known.
+
+- **Repeated:** every competitor run from that period, whether or not it looked affected: `hpa_cpu` 60 and 80 on seed 102,
+  `prophet` 15 on seed 101 and `prophet` 35 on seed 102. No `hpa_rate` run fell in it. The new values replace the old ones, the
+  tuning rule is unchanged, and whatever it picks is used. The old runs are kept in `tuning-disturbed/` and reported.
+- **Not repeated:** the period's other four runs, three of `ours` (both 0.65 runs and one at 0.75) and one of `reactive_costs`.
+  We have already predicted that `ours` at 0.75 fails the release test and that 0.65 would avoid it. Tuning it again now
+  could look like looking for a better answer, so `ours` stays at 0.75 and `reactive_costs` at 0.65. Any harm from the
+  disturbance falls on our own method.
+
+The repeats run on the idle laptop, just before the repeated noise check.
+
 ## Related work to read first
 Found by a few searches, not a systematic review. Check every entry before citing it.
 - *Autoscaling Stateful Microservices Under Variable Load and Traffic Uncertainty* (ResearchGate 404086525).
