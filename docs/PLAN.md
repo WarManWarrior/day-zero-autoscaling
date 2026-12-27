@@ -50,6 +50,22 @@ shortages, so also replay workload 1 as a fixed arrival rate. The pilot app carr
 requests/s would not make it scale: use the base paper's app (Online Boutique) or a costlier one. Online Boutique uses gRPC
 between services, as far as we know, which our method does not yet read.
 
+### Memory as well as CPU (decided by the owner, 27 December 2026)
+Our method will scale on memory as well as CPU. This is built only after the pilot has been judged; the pilot's method and runs
+stay CPU-only.
+
+- **Method:** measure each route's memory in the sandbox before release, work out the pods needed for CPU and for memory, and
+  use the larger number. CloudForge's calibration already estimates memory per route. That estimate must be checked first,
+  because its code-only memory ranking did poorly (0.49, see `FINDINGS.md`).
+- **To settle in the design:** a request holds memory only while it runs, so need probably follows requests in progress (rate x
+  duration) plus each pod's idle memory, rather than rate alone. Adding pods helps only if it lowers memory use per pod.
+- **Fair comparison:** the Kubernetes HPA can also use a memory target. The CPU-based competitors get one, tuned as carefully
+  as ours.
+- **Measurements:** memory allocated and used, pods killed for running out of memory, and time short of memory, next to the
+  CPU measures.
+- **App:** the planned shop app needs both CPU-heavy and memory-heavy requests.
+- The success rule for memory must be written before any main-study run.
+
 ## Measurements
 The base paper's CPU metrics and durations, plus p95/p99 latency, failed requests, time to enough capacity, and CPU
 allocated. Establish true demand separately, by load-testing each version at fixed replica counts.
