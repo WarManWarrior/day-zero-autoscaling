@@ -50,6 +50,20 @@ shortages, so also replay workload 1 as a fixed arrival rate. The pilot app carr
 requests/s would not make it scale: use the base paper's app (Online Boutique) or a costlier one. Online Boutique uses gRPC
 between services, as far as we know, which our method does not yet read.
 
+### Comparison with Ursa (requested by the owner, 27 December 2026; this test design is proposed, not yet agreed)
+Ursa (HPCA 2024, [arXiv 2401.02920](https://arxiv.org/abs/2401.02920)) is the closest prior work. No public code was found in
+a web search, so the comparison needs an "Ursa-style" autoscaler rebuilt from the paper, and results must call it that.
+
+- **Rebuild:** a safe CPU limit per service, a response-time target per request type split across services, and from these a
+  load-per-copy limit for each service.
+- **Cases:** first launch, a costlier release, a shifted request mix, and one slow service deep in the request path.
+- **Measures:** time short of capacity, CPU used, and how often requests miss their response-time target. The last is not yet a
+  deciding measure; settle that before any run.
+- **Needed first:** a multi-service app, and our method extended to several services, using each request type's cost in every
+  service it passes through.
+- `reactive_costs` is **not** a stand-in for Ursa. Both measure first and react later, but `reactive_costs` has no response-time
+  targets and no view across services.
+
 ### Memory as well as CPU (decided by the owner, 27 December 2026)
 Our method will scale on memory as well as CPU. This is built only after the pilot has been judged; the pilot's method and runs
 stay CPU-only.
