@@ -14,6 +14,7 @@ Experiments and paper on proactive autoscaling for services that have no usage h
 | [`docs/BASE_PAPER.md`](docs/BASE_PAPER.md) | What the base paper does, measures and leaves open |
 | [`docs/FINDINGS.md`](docs/FINDINGS.md) | What is known about CloudForge, including its weaknesses |
 | [`pilot/`](pilot/README.md) | The pilot: five autoscalers, test app, load, recorder and judging script, with set-up steps |
+| [`shop/`](shop/README.md) | A 12-service online shop for the main study, with cheap, CPU-heavy and memory-heavy requests |
 | `prior/` | Earlier scripts: a day-zero simulation and a campaign rerun |
 
 ## Running the tests
