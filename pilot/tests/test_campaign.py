@@ -52,3 +52,18 @@ def test_a_failed_interference_check_stops_restarts_until_it_is_accepted():
         campaign.interference(state)
     state["interference"]["accepted"] = "who, when and why"
     campaign.interference(state)
+
+
+def test_a_finished_run_is_neither_repeated_nor_waited_for(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    waits, starts = [], []
+    monkeypatch.setattr(campaign.time, "sleep", waits.append)
+
+    def start(*cmd, env):
+        starts.append(cmd)
+        (tmp_path / "noise/flat/fixed/1").mkdir(parents=True)
+
+    monkeypatch.setattr(campaign, "sh", start)
+    for _ in range(2):
+        campaign.run("noise", "flat", "fixed", 1, 10, rest=120)
+    assert len(starts) == 1 and waits == [120]

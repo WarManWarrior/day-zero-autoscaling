@@ -39,12 +39,12 @@ def save(state):
     STATE.write_text(json.dumps(state, indent=1))
 
 
-def sh(*cmd, env=None, timeout=None):
-    subprocess.run(cmd, check=True, env={**os.environ, **(env or {})}, timeout=timeout)
+def sh(*cmd, env=None):
+    subprocess.run(cmd, check=True, env={**os.environ, **(env or {})})
 
 
-def run(folder, situation, arm, seed, peak, allow_invalid=False, **env):
-    """One test run. A run that broke for reasons in the protocol is kept in discarded/ and repeated."""
+def run(folder, situation, arm, seed, peak, allow_invalid=False, rest=0, **env):
+    """One test run, then `rest` seconds of quiet. A run that broke for reasons in the protocol is kept in discarded/ and repeated."""
     out = Path(folder) / situation / arm / str(seed)
     for attempt in range(3):
         if (out / "done").exists():
@@ -56,9 +56,10 @@ def run(folder, situation, arm, seed, peak, allow_invalid=False, **env):
             say(f"discarded {out}; kept in {keep}")
         say(f"run {out} at {peak}/s")
         try:
-            sh("./run_one.sh", situation, arm, str(seed), timeout=6000,
+            # "timeout" also stops what the script started, so a run that hangs can't leave its autoscaler or load running.
+            sh("timeout", "-k", "60", "6000", "./run_one.sh", situation, arm, str(seed),
                env={"PEAK": str(peak), "RUNS": str(folder), **{k: str(v) for k, v in env.items()}})
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        except subprocess.CalledProcessError as e:
             say(f"attempt {attempt + 1} failed: {e}")
             continue
         if situation in SITUATIONS:
@@ -70,6 +71,7 @@ def run(folder, situation, arm, seed, peak, allow_invalid=False, **env):
         elif (out / "INVALID").exists() and not allow_invalid:
             continue
         (out / "done").touch()
+        time.sleep(rest)
         return out
     raise SystemExit(f"STOPPED: {out} failed three times")
 
@@ -262,10 +264,9 @@ def tune(state):
     for arm, value, seed in jobs:
         pattern, file, _ = table[arm]
         edit(f"autoscalers/{arm}/{file}", pattern, value)
-        out = run(f"tuning/{arm}-{value}", "launch", arm, seed, state["peak"])
+        out = run(f"tuning/{arm}-{value}", "launch", arm, seed, state["peak"], rest=30)
         short, cpu = judge.score(out, cap)
         scores.setdefault(arm, {}).setdefault(str(value), []).append([short, cpu / ideal_cpu(out, cap)])
-        time.sleep(30)
     state["tuning"], state["chosen"] = scores, {}
     for arm, by_value in scores.items():
         tried = [(v, st.mean(x[0] for x in r), st.mean(x[1] for x in r)) for v, r in by_value.items()]
@@ -327,9 +328,8 @@ def main():
     if "frozen" not in state:
         freeze(state)
     for n, (sit, arm, seed) in enumerate(state["order"]):
-        run("runs", sit, arm, seed, state["peak"])
+        run("runs", sit, arm, seed, state["peak"], rest=120)
         say(f"PILOT {n + 1} of {len(state['order'])} done")
-        time.sleep(120)
     noise(state, [5, 6])
     say("ALL RUNS DONE. Next: python3 judge.py runs")
 
