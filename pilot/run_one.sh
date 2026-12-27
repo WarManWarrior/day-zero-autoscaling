@@ -7,6 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 sit=$1 arm=$2 seed=$3 out=${RUNS:-runs}/$1/$2/$3 dir=autoscalers/$2
+exec 9>/tmp/pilot-run.lock; flock -w 1800 9 || { echo "another run is still going" >&2; exit 1; }   # held until this run ends
 [ -e "$out" ] && { echo "$out exists; never overwrite a run" >&2; exit 1; }
 mkdir -p "$out"; chmod 777 "$out"
 export OUT="$PWD/$out" SITUATION="$sit"
@@ -24,7 +25,7 @@ kubectl -n pilot rollout status deploy/app --timeout=180s
 sleep "${IDLE:-60}"                       # idle minute: metrics settle, still no traffic history
 cpu() { kubectl get --raw /api/v1/nodes/k3d-pilot-server-0/proxy/metrics/cadvisor | grep '^container_cpu_usage_seconds_total.*container="app".*namespace="pilot"' || true; }
 [ "$arm" != fixed ] || cpu > "$out/cpu-before.txt"
-python3 recorder.py "$out/pods.csv" & rec=$!
+python3 recorder.py "$out/pods.csv" 9>&- & rec=$!
 docker run --rm --name pilot-k6 --network k3d-pilot --cpuset-cpus "${LOAD_CPUS:-10-13}" -v "$PWD/load.js:/load.js:ro" -v "$PWD/$out:/out" \
   grafana/k6:2.4.0 run --quiet --no-usage-report -e SITUATION="$sit" -e SEED="$seed" -e PEAK="$PEAK" \
   -e URL=http://k3d-pilot-server-0:30080 -e OUT=/out /load.js > "$out/k6.log" 2>&1 & k6=$!
