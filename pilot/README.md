@@ -70,6 +70,29 @@ reduce the shortage, so the rule was kept:
 | 20 s | 11 | 31% |
 | no forecast | 39 | 3% |
 
+## Preparation measurements (27 December 2026)
+These set up the pilot. None of them compares autoscalers.
+
+| Pods | v1 carries | v2 carries | v1 / v2 |
+| --- | --- | --- | --- |
+| 1 | 388/s | 248/s | 1.56 |
+| 2 | 804/s | 496/s | 1.62 |
+| 4 | 1,448/s | 925/s | 1.57 |
+| 8 | 2,268/s | 1,400/s | 1.62 |
+| 12 | not tested | 1,889/s | |
+
+- **Peak load:** 1,339 requests/s.
+- **v2 costs about 1.6 times v1, not 2.0.** Its 25 rules were set by comparing v2 at 8 pods with v1 at 4 (0.97 of the target).
+  But one v1 pod also carries 22% less at 8 pods than at 4, so at equal pod counts the ratio is lower. The release still
+  needs about twice the pods at peak.
+- **Measured costs, CPU ms per request (v1, v2):** health 0.475, 0.475; pbkdf2 2.377, 2.374; matrix 0.668, 2.680; buffer
+  0.676, 0.655. Repeats varied by 10-17% for v1 and 1-3% for v2.
+- **The interference check failed.** A second load generator on the load processors changed the app's p95 latency and CPU per
+  request by more than the 5% limit, twice: +12.9% and +9.9%, then +10.8% and +8.9% with more memory free. The cause is not
+  known.
+- **Identical runs repeat closely:** two noise runs differed by 0.1% or less in p95 latency and CPU per request.
+- Everything ran in Docker inside WSL's Ubuntu, not in Docker Desktop.
+
 ## What has been checked
 No experiment has been run. These are set-up checks on a throwaway k3s v1.35.5 cluster in a cloud container, with shortened
 load, a 2 s start delay and made-up costs. Their numbers say nothing about which autoscaler is better.
