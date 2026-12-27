@@ -13,10 +13,11 @@ makes existing history wrong. Measuring request cost before release lets proacti
 Possible extension: give each cost a confidence range and hold more spare capacity when it is wide.
 Future work: sharing capacity between services at day zero.
 
-### Scope (owner, 27 December 2026)
-The owner asked to limit the scope to the day-zero launch, so **first launch is the paper's main claim** (question 1). Whether
-the costlier release (question 2) stays as a smaller, second test is still with the owner; Claude suggested keeping it. This
-doesn't touch the pilot. Its rule, fixed before any run, covers both situations, and both results will be reported.
+### Scope (decided by the owner, 27 December 2026)
+- **First launch is the paper's main claim** (question 1).
+- **The costlier release stays as a smaller, second test** (question 2), reported whether our method wins or loses.
+
+This doesn't touch the pilot. Its rule, fixed before any run, covers both situations, and both results will be reported.
 
 ## Method to build
 Measured costs at launch; act on the first reading; forecast over measured start-up time; blend in live
