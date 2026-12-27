@@ -53,8 +53,17 @@ simulation (required by the owner, 27 December 2026).
 Fix the trace, the windows taken from it and the scaling before running any autoscaler. Choose windows by a written rule, not
 by how a method performs on them. Simulated users who wait for replies slow down when the app is overloaded, which hides
 shortages, so also replay workload 1 as a fixed arrival rate. The pilot app carries 388 requests/s on one pod, so 200
-requests/s would not make it scale: use the base paper's app (Online Boutique) or a costlier one. Online Boutique uses gRPC
-between services, as far as we know, which our method does not yet read.
+requests/s would not make it scale. The main study therefore uses two other apps:
+
+- **The test shop** (`shop/`, [PR 2](https://github.com/WarManWarrior/day-zero-autoscaling/pull/2)): 12 HTTP services with cheap,
+  CPU-heavy and memory-heavy requests. By costs measured in a cloud container, its mixed actions need about 3.2 cores at 200
+  requests/s, so it does have to scale. 600 users with enough room to scale is untested, and costs must be measured again on
+  the study's machine. We chose how often each action happens, so fix those shares before any autoscaler runs, and report the
+  cheap and heavy mixes too.
+- **Online Boutique, unchanged:** the only app whose numbers can be set beside the base paper's. It uses gRPC between services,
+  as far as we know, which our method does not yet read.
+
+`shop/load.js` has the 600 waiting users and a fixed rate. Trace replay is still to be written.
 
 ### Cost of each request in every service (requested by the owner, 27 December 2026)
 Built after the pilot is judged. The pilot's method handles one service only.
@@ -71,6 +80,18 @@ Built after the pilot is judged. The pilot's method handles one service only.
   allowed error before the check.
 - **What it doesn't cover:** it has no response-time target, so it can't see a service that is slow without using CPU. The
   comparison with Ursa includes that case and may show a loss.
+
+### Changes our method needs for several services
+Found by trying `day_zero.py` on the test shop. They are changes to the method, so none is made before the pilot is judged.
+Settle all of them, and tune every competitor as carefully, before any judged run.
+
+1. **One autoscaler per service.** `day_zero.py` stops deciding when it meets a route with no measured cost, so each copy must
+   see only its own service's routes. With a throwaway filter, five services scaled.
+2. **Steadier counting of rare, heavy requests.** Photos arrive about once a second, so 5-second counts jump. The method took that
+   for growth and went to 7 photo pods where 4 had been enough.
+3. **Demand from the entry point.** A full storefront holds back calls to the services behind it, so they see their demand late.
+   The per-service costs above address this.
+4. **Memory**, as described below.
 
 ### Comparison with Ursa (requested by the owner, 27 December 2026; this test design is proposed, not yet agreed)
 Ursa (HPCA 2024, [arXiv 2401.02920](https://arxiv.org/abs/2401.02920)) is the closest prior work. No public code was found in
