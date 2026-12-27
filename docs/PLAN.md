@@ -200,6 +200,17 @@ not a claim in the paper.
 The pilot also runs our costs without the forecast (`reactive_costs`), to separate what measuring adds from what
 forecasting adds. It is reported and does not count in the rule.
 
+### Reported beside the verdict (written 27 December 2026, before any pilot run)
+These don't change the verdict.
+
+- **Capacity 5% lower and 5% higher.** The verdict is worked out again with every load-tested capacity scaled by 0.95 and 1.05.
+  The load tests are only that precise, and the case is close: 8 v2 pods carry 1,400 requests/s, while the load can touch about
+  1,406. If the verdict changes, the report says that it depends on the load tests' precision.
+- **Rejected runs**, with the reason, for each autoscaler.
+- **A known detail of the CPU measure:** the recorder counts a pod's CPU from the moment the pod exists, even before it is placed
+  on a node. A release briefly runs old and new pods together, up to 24 pods or 12 cores. No pod waited for a node in the 30
+  tuning runs, but those had no release. Any wait in the pilot will be reported.
+
 ### Departure from the protocol, recorded before the first pilot run (27 December 2026)
 The protocol says the laptop is not good enough on its own if extra load on the load generator's processors moves the
 app's p95 latency or CPU per request by more than 5%. It failed that check twice:
