@@ -207,9 +207,14 @@ These don't change the verdict.
   The load tests are only that precise, and the case is close: 8 v2 pods carry 1,400 requests/s, while the load can touch about
   1,406. If the verdict changes, the report says that it depends on the load tests' precision.
 - **Rejected runs**, with the reason, for each autoscaler.
+- **Two checks before judging:** every release run must really have served v2, and errors in each autoscaler's log are counted.
+  An autoscaler that kept deciding without its forecast would pass the automatic check, so any such case is reported.
 - **A known detail of the CPU measure:** the recorder counts a pod's CPU from the moment the pod exists, even before it is placed
   on a node. A release briefly runs old and new pods together, up to 24 pods or 12 cores, and the node has 10. No pod waited for a node in the 30
   tuning runs, but those had no release. Any wait in the pilot will be reported.
+
+`judge.py` was also corrected on 27 December, before any pilot run: a result exactly on a limit now meets it. Computer rounding had
+turned an exact 30% into slightly less, which could only have counted against our method. No limit changed.
 
 ### Departure from the protocol, recorded before the first pilot run (27 December 2026)
 The protocol says the laptop is not good enough on its own if extra load on the load generator's processors moves the
