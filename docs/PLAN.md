@@ -228,6 +228,23 @@ request than the same setting on the other seed. Pairs outside that period agree
 
 The repeats run on the idle laptop, just before the repeated noise check.
 
+## Second round, after the pilot (agreed by the owner, 27 December 2026)
+Planned before any pilot run and done whether the pilot passes or fails. It changes the method, so its results are reported
+separately and never replace the pilot's.
+
+1. **Measure costs with several copies running together.** Before release, measure with 1, 2, 4 and 8 copies under load, not
+   just one. The method then knows how much each copy slows down as copies are added, and can ask for the right number from the
+   first traffic reading. It still needs no history.
+2. **Check against live CPU, as a safety net.** Compare the CPU the app really uses with what the measured costs predict, and
+   correct the costs when they disagree.
+
+- **Test them apart:** the pilot's method, with the first change alone, and with both, so each one's effect can be seen.
+- **To state in the paper:** the slowdown belongs to the machine it was measured on. Costs measured on one kind of machine may
+  not hold on another, or when other apps share it. The second change is there to catch that.
+- **Before any run:** fix the rule and settings in writing, use seeds the pilot and tuning didn't use, and tune the competitors
+  again with equal care. Check that measuring several copies together isn't already covered by earlier work before calling it
+  new. Load-testing at several copy counts is common practice.
+
 ## Related work to read first
 Found by a few searches, not a systematic review. Check every entry before citing it.
 - *Autoscaling Stateful Microservices Under Variable Load and Traffic Uncertainty* (ResearchGate 404086525).
@@ -244,3 +261,4 @@ Found by a few searches, not a systematic review. Check every entry before citin
 2. Load-test both app versions, set v2's rule count and the peak rate, and measure both versions' costs in the sandbox.
 3. Tune every autoscaler on seeds 101 and 102, then commit the settings.
 4. Run the noise tests, then the pilot, then `judge.py`.
+5. Build and test the second round.
