@@ -24,6 +24,7 @@ PODS = {"v1": [1, 2, 4, 8], "v2": [8, 1, 2, 4, 12]}
 SEEDS, TUNING_SEEDS, SITUATIONS = [1, 2, 3, 4, 5], [101, 102], ["launch", "release"]
 MAX_P95_MS, MAX_FAILED, STEP = 250, 0.005, 1.05          # what counts as carrying a rate, and the search's precision
 MAX_EXTRA_CPU, TIE_SECONDS = 1.35, 5                     # tuning rule
+SILENT = 60                                              # longest an autoscaler may go without a decision
 STATE = Path("prep.json")
 
 
@@ -46,6 +47,20 @@ def save(state):
 
 def sh(*cmd, env=None):
     subprocess.run(cmd, check=True, env={**os.environ, **(env or {})})
+
+
+def broken(out, arm):
+    """Why this run's autoscaler can't be judged, or None. The same demand on all five: still working when the load ends. The three
+    that keep a log must also have made a decision at least every SILENT seconds of the measured time."""
+    if arm.startswith("hpa_"):
+        found = json.loads((out / "hpa.json").read_text())["items"]
+        active = [c["status"] for h in found for c in h["status"].get("conditions", []) if c["type"] == "ScalingActive"]
+        return None if active == ["True"] else f"the Kubernetes autoscaler had no working metric at the end: {active}"
+    start = float((out / "start.txt").read_text())
+    lines = [json.loads(x) for x in (out / "scaler.log").read_text().splitlines() if x.startswith("{")]
+    times = [0, *(x["time"] - start for x in lines if x.get("event") == "decision" and 0 < x["time"] - start < judge.WINDOW), judge.WINDOW]
+    gap = max(b - a for a, b in zip(times, times[1:]))
+    return None if gap <= SILENT else f"the autoscaler made no decision for {gap:.0f} s"
 
 
 def run(folder, situation, arm, seed, peak, allow_invalid=False, rest=0, **env):
@@ -71,6 +86,8 @@ def run(folder, situation, arm, seed, peak, allow_invalid=False, rest=0, **env):
             continue
         if situation in SITUATIONS:
             try:
+                if arm != "fixed" and (why := broken(out, arm)):
+                    (out / "INVALID").write_text(f"INVALID: {why}\n")
                 judge.score(out, {v: [[1, 1]] for v in PODS})      # raises if the recording has a gap or is INVALID
             except (SystemExit, OSError, ValueError, KeyError) as e:      # the last three: a file is missing or incomplete
                 say(f"attempt {attempt + 1}: {e}")

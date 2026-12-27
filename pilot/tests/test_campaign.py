@@ -70,6 +70,25 @@ def test_a_finished_run_is_neither_repeated_nor_waited_for(tmp_path, monkeypatch
     assert len(starts) == 1 and waits == [120]
 
 
+def test_a_run_whose_autoscaler_stopped_working_is_rejected(tmp_path):
+    def log(times):
+        (tmp_path / "scaler.log").write_text("a warning\n" + "".join(json.dumps({"time": 1000 + t, "event": "decision"}) + "\n" for t in times))
+        return campaign.broken(tmp_path, "ours")
+
+    def hpa(*active):
+        conditions = [{"type": "ScalingActive", "status": s} for s in active]
+        (tmp_path / "hpa.json").write_text(json.dumps({"items": [{"status": {"conditions": conditions}}] if active else []}))
+        return campaign.broken(tmp_path, "hpa_cpu")
+
+    (tmp_path / "start.txt").write_text("1000\n")
+    assert log(range(-60, 605, 5)) is None
+    assert "300 s" in log(range(-60, 301, 5))                       # died half way
+    assert "600 s" in log([])                                       # only errors
+    assert "105 s" in log([*range(0, 201, 5), *range(305, 600, 5)])   # froze, then carried on
+    assert hpa("True") is None
+    assert hpa("False") and hpa()
+
+
 def test_an_invalid_run_is_kept_and_repeated_after_a_pause(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     waits, tries = [], []

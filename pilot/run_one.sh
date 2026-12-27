@@ -37,6 +37,7 @@ if [ "$sit" = release ]; then
   kubectl -n pilot patch deploy app -p '{"spec":{"template":{"metadata":{"labels":{"version":"v2"}},"spec":{"containers":[{"name":"app","image":"pilot-app:v2"}]}}}}'
 fi
 wait $k6 || echo "INVALID: k6 reported a failure or dropped requests" | tee "$out/INVALID"
+kubectl -n pilot get hpa -o json > "$out/hpa.json"        # campaign.py rejects the run if its autoscaler had stopped working
 kubectl -n pilot get events -o json > "$out/events.json"
 kubectl -n pilot get pods -o json > "$out/pods-final.json"
 # Queue, latency and errors over time, to check that they rise in the seconds judged short of capacity.
