@@ -67,9 +67,25 @@ stay CPU-only.
 - The success rule for memory must be written before any main-study run.
 
 ## Measurements
-The base paper's CPU metrics and durations, plus p95/p99 latency, failed requests, time to enough capacity, and CPU
-allocated. Establish true demand separately, by load-testing each version at fixed replica counts.
-Report confidence intervals and paired tests with correction for multiple comparisons.
+Establish true demand separately, by load-testing each version at fixed replica counts.
+
+| Measure | How | Role in the main study |
+| --- | --- | --- |
+| Time short of capacity | Planned load against what the ready pods can carry | Proposed to decide |
+| CPU and memory allocated (core-hours, GB-hours) | Pods held x their size, over the run | Proposed to decide |
+| p95 and p99 response time | k6 | Supporting |
+| Failed requests | k6 | Supporting |
+| Time to enough capacity | From a rise in demand until enough pods are ready | Supporting |
+| Flapping | Times the pod count reverses direction, and pods added then removed within 2 minutes | Supporting |
+| Memory used, and restarts for running out of memory | Kubernetes metrics and pod status | Supporting; needs its own limit |
+| The base paper's CPU measures | Over- and underprovision, overutilization, and their durations | Supporting; for comparison with the paper |
+
+Write down which measures decide, and their limits, before the main study's runs. The rest support or question that result and
+can't replace it, so a good-looking measure can't be picked afterwards. Report confidence intervals and paired tests with
+correction for multiple comparisons.
+
+The pilot's rule still uses only time short of capacity and CPU. Its raw data also allows response times, failed requests, time
+to enough capacity and flapping to be reported as supporting measures.
 
 ## Stages
 1. **Pilot**, local Kubernetes (k3d). One app, first launch and costlier release, 5 runs each,
