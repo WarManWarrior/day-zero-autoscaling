@@ -29,6 +29,23 @@ measurements as they arrive; re-measure changed routes before each release.
 First launch; costlier release; cheaper release; sudden burst; the base paper's ramp then steady load.
 Vary start-up time (for example 5, 15, 45 s).
 
+### Workloads for the main study (requested by the owner, 27 December 2026)
+Not used in the pilot, whose load was fixed before this. Every autoscaler gets each workload unchanged.
+
+1. **The base paper's load:** 600 concurrent users, waiting 1-5 s between requests, 5 min ramp and 10 min sustained. About 200
+   requests/s by our estimate. This is the like-for-like comparison.
+2. **A real traffic shape at the same scale:** arrivals from a public trace, scaled so that average requests/s match workload 1.
+   First choice is the [Azure Functions 2021 trace](https://github.com/Azure/AzurePublicDataset/blob/master/AzureFunctionsInvocationTrace2021.md)
+   (CC-BY). It gives each invocation's end time and duration, so arrival times can be worked out. The 2019 Azure trace has
+   counts per minute only. [Alibaba's 2022 microservice trace](https://github.com/alibaba/clusterdata/tree/master/cluster-trace-microservices-v2022)
+   has normalised call rates and about 2 TB of files, so it is a second choice.
+
+Fix the trace, the windows taken from it and the scaling before running any autoscaler. Choose windows by a written rule, not
+by how a method performs on them. Simulated users who wait for replies slow down when the app is overloaded, which hides
+shortages, so also replay workload 1 as a fixed arrival rate. The pilot app carries 388 requests/s on one pod, so 200
+requests/s would not make it scale: use the base paper's app (Online Boutique) or a costlier one. Online Boutique uses gRPC
+between services, as far as we know, which our method does not yet read.
+
 ## Measurements
 The base paper's CPU metrics and durations, plus p95/p99 latency, failed requests, time to enough capacity, and CPU
 allocated. Establish true demand separately, by load-testing each version at fixed replica counts.
