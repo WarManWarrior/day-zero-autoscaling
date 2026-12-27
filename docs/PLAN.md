@@ -160,6 +160,21 @@ correction for multiple comparisons.
 The pilot's rule still uses only time short of capacity and CPU. Its raw data also allows response times, failed requests, time
 to enough capacity and flapping to be reported as supporting measures.
 
+## Graphs (requested by the owner, 27 December 2026)
+Every test gets graphs, drawn by a script from the saved raw files and kept in `docs/graphs/`. `pilot/plot.py` was written before
+any pilot run and tried only on made-up data. It takes what counts as short from `judge.py` and stops if the two disagree.
+
+| Test | Graphs |
+| --- | --- |
+| Pilot, all 50 runs | Traffic, pods needed and pods ready over time for every run, with the short seconds shaded |
+| Pilot, summary | Time short and CPU for each autoscaler, one dot per run, with the success rule's limits; response times and failures separately |
+| Tuning | Time short against CPU for each setting, labelled as practice |
+| Load tests | What each number of pods carries ([drawn](graphs/capacity.png)) |
+| Noise and interference checks | To be written; includes the failed ones |
+| Second round and main study | The same graphs, plus the traffic trace, memory, spare capacity when traffic falls, and each service of the shop |
+
+Show every run, not only averages, and draw losses the same way as wins.
+
 ## Stages
 1. **Pilot**, local Kubernetes (k3d). One app, first launch and costlier release, 5 runs each,
    autoscalers 1, 2, 4 and 6.

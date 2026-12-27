@@ -20,6 +20,7 @@ Runs one small app under five autoscalers, at first launch and after a costlier 
 - `load.js`, `recorder.py`, `run_one.sh`: one test run
 - `campaign.py`: every remaining stage in order, unattended
 - `judge.py`: applies the success rule
+- `plot.py`: draws the graphs from the saved files (needs matplotlib)
 
 ## Set up
 ```bash
@@ -51,6 +52,7 @@ By hand, the steps are:
 5. Tune on seeds 101 and 102 at first launch only, with `RUNS=tuning/<setting>`. Commit the chosen settings.
 6. Noise runs, then the pilot: `PEAK=1300 ./run_one.sh launch ours 1`, and so on for each seed and autoscaler.
 7. `python3 judge.py runs`
+8. `python3 plot.py runs runs ../docs/graphs`, then the same for `tuning prep.json` and `capacity runs/capacity.json`
 
 ## Settings chosen from a simulation
 Our autoscaler forecasts growth only when demand rose by more than 15% of its current level since the last reading, 5 s
