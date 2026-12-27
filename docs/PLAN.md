@@ -74,6 +74,22 @@ whether to continue. The size of any remaining bias between autoscalers was not 
 failure, and close results treated with caution. If the owner later chooses to repeat the pilot on native Linux, these runs
 are set aside, not merged with the new ones. The success rule is unchanged.
 
+### Prediction recorded before the first pilot run (27 December 2026, about 12:10 India time)
+This comes from the measured costs, the fixed-pod load tests and the unmodified policy code (`prior/release_prediction.py`).
+It is arithmetic, not a run. No tuning result was used, and it changes nothing about the method, tuning or rule.
+
+| Fill target | Pods our method asks for after the release | Expected time short, of 600 s |
+| --- | --- | --- |
+| 0.65 | 9 | under 1 minute |
+| 0.75 | 7 | nearly all of it |
+| 0.85 | 7 | nearly all of it |
+
+At the peak rate v2 needs 8 pods. The sandbox measures one pod at a time, but a pod carries less when more pods run: v2 falls
+from 248/s with 1 pod to 175/s with 8. Our method doesn't know this and never corrects its costs from live data, so with less
+spare room it settles one pod too low. `reactive_costs` has the same weakness. Tuning uses first launch only, so it can't
+reveal it. **If tuning picks 0.75 or 0.85, we expect the method to fail the rule at the release.** The fixes would be to learn
+the correction from live CPU readings, or to measure at several pod counts, each in a new, separately labelled round.
+
 ## Related work to read first
 Found by a few searches, not a systematic review. Check every entry before citing it.
 - *Autoscaling Stateful Microservices Under Variable Load and Traffic Uncertainty* (ResearchGate 404086525).
