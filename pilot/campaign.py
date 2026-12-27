@@ -1,6 +1,6 @@
 """Run the whole pilot unattended, stage by stage. Safe to restart: finished runs are never repeated.
 
-usage: nohup python3 campaign.py > campaign.log 2>&1 &      (from this folder, cluster and KEDA running)
+usage: nohup python3 campaign.py >> campaign.log 2>&1 &      (from this folder, cluster and KEDA running)
 Stages: overload check, load tests, sandbox costs, interference check, Prophet history, noise, tuning,
 freeze (a git commit), pilot. It stops with a message if a check in the protocol fails.
 Set COST_PYTHON to a Python with CloudForge 36a3c8f, and COST_DOCKER_HOST if the sandbox needs another Docker engine.
