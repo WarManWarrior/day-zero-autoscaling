@@ -13,6 +13,11 @@ makes existing history wrong. Measuring request cost before release lets proacti
 Possible extension: give each cost a confidence range and hold more spare capacity when it is wide.
 Future work: sharing capacity between services at day zero.
 
+### Scope (owner, 27 December 2026)
+The owner asked to limit the scope to the day-zero launch, so **first launch is the paper's main claim** (question 1). Whether
+the costlier release (question 2) stays as a smaller, second test is still with the owner; Claude suggested keeping it. This
+doesn't touch the pilot. Its rule, fixed before any run, covers both situations, and both results will be reported.
+
 ## Method to build
 Measured costs at launch; act on the first reading; forecast over measured start-up time; blend in live
 measurements as they arrive; re-measure changed routes before each release.
@@ -50,6 +55,22 @@ shortages, so also replay workload 1 as a fixed arrival rate. The pilot app carr
 requests/s would not make it scale: use the base paper's app (Online Boutique) or a costlier one. Online Boutique uses gRPC
 between services, as far as we know, which our method does not yet read.
 
+### Cost of each request in every service (requested by the owner, 27 December 2026)
+Built after the pilot is judged. The pilot's method handles one service only.
+
+- **Measure before release:** for each request type entering the app, the CPU-seconds it uses in every service it passes
+  through, including repeated calls to the same service. This gives a table of request types by services. Memory is added to
+  the same table (see below).
+- **Scale from it:** a service's CPU need is the sum, over request types, of the arrival rate at the entry point x that type's
+  cost in that service. Every service can then be scaled from the first traffic reading at the entry point, without waiting for
+  load to reach it.
+- **To settle in the design:** paths that vary (caches, retries, optional calls), since the table holds an average; services
+  also called from elsewhere; and measuring services together or one at a time with stand-ins for the others.
+- **Check first:** at fixed pod counts, compare the need predicted for each service with the CPU it really uses. Fix the
+  allowed error before the check.
+- **What it doesn't cover:** it has no response-time target, so it can't see a service that is slow without using CPU. The
+  comparison with Ursa includes that case and may show a loss.
+
 ### Comparison with Ursa (requested by the owner, 27 December 2026; this test design is proposed, not yet agreed)
 Ursa (HPCA 2024, [arXiv 2401.02920](https://arxiv.org/abs/2401.02920)) is the closest prior work. No public code was found in
 a web search, so the comparison needs an "Ursa-style" autoscaler rebuilt from the paper, and results must call it that.
@@ -59,8 +80,7 @@ a web search, so the comparison needs an "Ursa-style" autoscaler rebuilt from th
 - **Cases:** first launch, a costlier release, a shifted request mix, and one slow service deep in the request path.
 - **Measures:** time short of capacity, CPU used, and how often requests miss their response-time target. The last is not yet a
   deciding measure; settle that before any run.
-- **Needed first:** a multi-service app, and our method extended to several services, using each request type's cost in every
-  service it passes through.
+- **Needed first:** a multi-service app, and our method extended with the per-service costs described above.
 - `reactive_costs` is **not** a stand-in for Ursa. Both measure first and react later, but `reactive_costs` has no response-time
   targets and no view across services.
 
