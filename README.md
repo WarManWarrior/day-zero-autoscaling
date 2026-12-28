@@ -6,7 +6,7 @@ Experiments and paper on proactive autoscaling for services that have no usage h
 
 **Status (28 December 2026):** the 50-run pilot is finished and **failed its success rule**, which was fixed before any run. At first
 launch our method was short of capacity for 9.8 s of 600, against 49.8 s for the best competitor, with 2% more CPU. After a costlier
-release it was short for 423 s, against 41.6 s. A second round to fix that comes next. See the [results](docs/RESULTS.md).
+release it was short for 423 s, against 41.6 s. A second round to fix that is ready but not yet run. See the [results](docs/RESULTS.md).
 
 ![Time short of capacity and CPU used, every pilot run](pilot/results/graphs/summary.png)
 

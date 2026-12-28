@@ -72,28 +72,33 @@ def verdict(cut, saved, cpu, wins, n):
     return "ADD 5 RUNS" if n == 5 and cut >= 0.15 and saved >= MIN_SECONDS and cpu <= 1.20 else "FAIL"
 
 
-def main(root):
-    capacity, results = json.loads((root / "capacity.json").read_text()), []
+def main(root, ours=OURS, counted=None, title="PILOT", scale=1.0):
+    """counted: the competitors in each situation, if they differ from the pilot's. scale: what if every capacity were this many
+    times what was measured?"""
+    capacity = {v: [[n, c * scale] for n, c in points] for v, points in json.loads((root / "capacity.json").read_text()).items()}
+    results = []
     for sit in ("launch", "release"):
         data = {a.name: {s.name: score(s, capacity) for s in sorted(a.iterdir())} for a in sorted((root / sit).iterdir())}
-        seeds = sorted(data[OURS])
-        for a in (*COUNTED, *data):
+        rivals = counted[sit] if counted else COUNTED
+        seeds = sorted(data[ours])
+        for a in (*rivals, *data):
             if sorted(data.get(a, {})) != seeds:
-                raise SystemExit(f"{sit}: {a} does not have the same seeds as {OURS}")
+                raise SystemExit(f"{sit}: {a} does not have the same seeds as {ours}")
         mean = {a: [st.mean(r[s][i] for s in seeds) for i in (0, 1)] for a, r in data.items()}
         print(f"\n{sit}, {len(seeds)} seeds\n{'autoscaler':12s} {'s short':>8s} {'core-s':>8s} {'cut by ours':>12s} {'wins':>5s} {'p':>7s}")
         for a, (s, c) in sorted(mean.items(), key=lambda x: x[1][0]):
-            d = [data[a][k][0] - data[OURS][k][0] for k in seeds]
-            extra = "" if a == OURS else f" {1 - mean[OURS][0] / s if s else 0:12.0%} {sum(x > 0 for x in d):3d}/{len(d)} {sign_flip(d):7.4f}"
+            d = [data[a][k][0] - data[ours][k][0] for k in seeds]
+            extra = "" if a == ours else f" {1 - mean[ours][0] / s if s else 0:12.0%} {sum(x > 0 for x in d):3d}/{len(d)} {sign_flip(d):7.4f}"
             print(f"{a:12s} {s:8.1f} {c:8.0f}{extra}")
-        best = min(COUNTED, key=lambda a: mean[a][0])
-        cut = 1 - mean[OURS][0] / mean[best][0] if mean[best][0] else 0
-        saved, cpu = mean[best][0] - mean[OURS][0], mean[OURS][1] / mean[best][1]
-        wins = sum(data[best][k][0] > data[OURS][k][0] for k in seeds)
+        best = min(rivals, key=lambda a: mean[a][0])
+        cut = 1 - mean[ours][0] / mean[best][0] if mean[best][0] else 0
+        saved, cpu = mean[best][0] - mean[ours][0], mean[ours][1] / mean[best][1]
+        wins = sum(data[best][k][0] > data[ours][k][0] for k in seeds)
         results.append(verdict(cut, saved, cpu, wins, len(seeds)))
         print(f"best competitor {best}: {cut:.0%} less time short ({saved:.0f} s), CPU x{cpu:.2f} -> {results[-1]}")
     final = next((v for v in ("INCOMPLETE", "FAIL", "ADD 5 RUNS") if v in results), "PASS")
-    print("\nPILOT:", final)
+    print(f"\n{title}:", final)
+    return final
 
 
 if __name__ == "__main__":

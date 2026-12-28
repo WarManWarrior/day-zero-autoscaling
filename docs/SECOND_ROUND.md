@@ -1,6 +1,6 @@
 # Second round: design (28 December 2026)
 
-**Status: the owner confirmed the success rule and 5 pairs on 28 December 2026. Nothing has been run,** and the start date is open. The [pilot's result](RESULTS.md) stands whatever comes out of this round, and the two sets of runs are never pooled.
+**Status: the owner confirmed the success rule and 5 pairs on 28 December 2026. Nothing has been run,** and the start date is open. The code is written (`pilot/round2.py`) and tested on made-up and saved data, not on a cluster. The [pilot's result](RESULTS.md) stands whatever comes out of this round, and the two sets of runs are never pooled.
 
 ## Question
 The pilot's method ran one pod too few after the costlier release, because its costs came from a pod running alone. Do costs measured with
@@ -8,8 +8,9 @@ several pods running, with a check against live CPU as a safety net, fix that wi
 
 ## What changes in the method
 ### 1. Costs that depend on the number of pods
-- Before release, run each version with 1, 2, 4, 8 and 12 pods under the planned request mix, and measure CPU per request at a load the pods
-  can carry. The load at which it is measured is written down, because CPU per request also changes with load.
+- Before release, run each version with 1, 2, 4 and 8 pods, and v2 also with 12, under the planned request mix. (v1 stops at 8: the load generator
+  can't fill 12.) The load is 90% of what the pilot found those pods could carry, and is written down, because CPU per request also
+  changes with load. Each count is measured three times and the median is used.
 - Cost of a route with *n* pods = its sandbox cost x (measured CPU per request with *n* pods / what the sandbox costs predict for
   the same mix). Counts in between use straight lines. This also corrects the one-pod costs, which were 9-12% too low for the pilot's mix.
 - The controller asks for the smallest *n* that covers the demand priced at *n*. Limits, tolerance and hold time stay as they are.
@@ -46,11 +47,11 @@ it matches ours at the release, measuring before release is what matters and our
 ## Tuning
 | Autoscaler | Settings tried |
 | --- | --- |
-| Ours, new costs | Three fill targets, 0.05 apart. The middle one is the lowest that asks for one pod more than needed when the pilot's logged rates are replayed. Worked out after measuring costs and before any tuning run |
+| Ours, new costs | Three fill targets, 0.05 apart. The middle one, from 0.50 to 0.95, comes closest to one pod more than needed in both situations together when the pilot's logged rates are replayed (needed: 4 and 8 pods). A tie goes to the lower target. `round2.py` works it out after measuring costs and before any tuning run |
 | Ours, pilot's costs | Fill 0.65, 0.75, 0.85 |
 | HPA on CPU | 60, 70, 80% |
 | HPA on request rate | 65, 75, 85% of one v1 pod's capacity |
-| The same, reset for v2 | 75, 85, 95% of a v2 pod's capacity with 8 running; release only |
+| The same, reset for v2 | 75, 85, 95% of a v2 pod's capacity with 8 running, taken from the controller's own measurement (CPU a pod can use / CPU per request with 8 pods); release only. Until the release it is the request-rate HPA with its tuned v1 target |
 | Prophet | CPU target 60, 70, 80%, looking 15 s ahead. The pilot tuned only how far ahead it looks |
 
 - One first launch (seed 201) and one release (seed 202) per setting. The pilot tuned on first launch only, which hid the weakness that made it fail.
@@ -60,7 +61,8 @@ it matches ours at the release, measuring before release is what matters and our
 
 A [first replay](../prior/second_round_replay.py) shows why the setting has to be tuned again. With costs that rise with the
 number of pods, the pilot's 0.75 would ask for 11 pods at the release, where 8 are enough. That is arithmetic using the pilot's load
-tests, not a result.
+tests, not a result. The finished controller also corrects the one-pod costs, so its targets sit higher: a trial with the pilot's
+figures gives a middle target of 0.95.
 
 ## Success rule (confirmed by the owner on 28 December 2026, before any run)
 The pilot's rule, unchanged. In **both** situations, against the competitor with the lowest average time short:
@@ -77,16 +79,26 @@ nobody can beat it by 10 s. That would be reported as a fail, and the rule doesn
 ## Keeping the measurement apart from the judging
 - The controller's costs and the judge's capacities both come from load tests with several pods. They are measured in separate sessions, and the
   controller's are committed first.
-- Capacities are measured again for this round, because the laptop's speed drifts.
+- Capacities are measured again for this round, because the laptop's speed drifts. The peak stays at the pilot's 1,339 requests/s.
 - The two are then compared once and the difference is reported. Neither is adjusted to match the other.
 - The verdict is also given with capacities 5% lower and higher.
 
 ## Before any run
-- Write down what we expect from each autoscaler, as before the pilot.
-- Replay the finished controller on the pilot's logs, to check that the live check acts when pods are full and stays quiet otherwise.
+- Replay the finished controller on the pilot's logs. Done on 28 December 2026. With the new parts off it repeats the pilot's
+  decisions, apart from one that the pilot's own code also repeats differently, because the log uses another clock. With them on,
+  the live check acts on the full pods of release seeds 2, 3 and 5. This can't show what would have happened next.
+- Try the live check, the target reset and one run of every new version on the real cluster, and discard those runs.
 - Repeat the noise check (limit 10%) and the interference check (limit 5%). The second failed twice before the pilot. If it fails again, the
   results carry the same warning.
 - Record a new hour of history for Prophet. The pilot's rule for rejecting runs applies unchanged.
+
+### What we expect (written 28 December 2026, before any run)
+These are guesses from the pilot and from arithmetic. They change nothing in the rule.
+- **First launch:** ours stays well ahead. All versions with the forecast should be close to each other, since the pilot's costs were
+  already good enough at 4 pods.
+- **Release:** the new costs ask for enough pods at once, so ours is short for far less than the pilot's 423 s. The pilot's costs with the live
+  check recover, but only after about a minute per missing pod. The request-rate HPA with its v1 target fails as before.
+- **Overall:** the release half is uncertain. If the reset HPA or Prophet comes under 10 s short, ours can't pass.
 
 ## What is new, and what isn't
 A short search, not a systematic review, found the parts in earlier work:

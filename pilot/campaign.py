@@ -26,6 +26,7 @@ MAX_P95_MS, MAX_FAILED, STEP = 250, 0.005, 1.05          # what counts as carryi
 MAX_EXTRA_CPU, TIE_SECONDS = 1.35, 5                     # tuning rule
 SILENT = 60                                              # longest an autoscaler may go without a decision
 STATE = Path("prep.json")
+ROOT = Path(".")                                         # the second round keeps its own folder
 
 
 def say(text):
@@ -75,7 +76,7 @@ def run(folder, situation, arm, seed, peak, allow_invalid=False, rest=0, **env):
         if attempt:
             time.sleep(120)          # let a short Docker or cluster outage pass
         if out.exists():
-            keep = Path("discarded") / f"{int(time.time())}-{'-'.join(out.parts)}"
+            keep = ROOT / "discarded" / f"{int(time.time())}-{'-'.join(out.parts)}"
             keep.parent.mkdir(exist_ok=True)
             shutil.move(out, keep)
             say(f"discarded {out}; kept in {keep}")
@@ -137,7 +138,7 @@ def capacity(state, version, pods, tag=""):
     guess = round(pods * per_pod[-1]) if per_pod else round(pods * (350 if version == "v1" else 175))
 
     def carries(rate, repeat):
-        out = run(f"capacity/{version}{tag}-{pods}-{rate}-{repeat}", "flat", "fixed", 1, rate, allow_invalid=True,
+        out = run(ROOT / f"capacity/{version}{tag}-{pods}-{rate}-{repeat}", "flat", "fixed", 1, rate, allow_invalid=True,
                   REPLICAS=pods, VERSION=version, IDLE=10)
         p95, failed, _ = k6(out)
         ok = p95 <= MAX_P95_MS and failed < MAX_FAILED and not (out / "INVALID").exists()
@@ -201,8 +202,8 @@ def interference(state):
     if "interference" in state:
         return check_interference(state)
     rate, seen = round(0.7 * state["capacity"]["v1"]["8"]), {"quiet": [], "busy": []}
-    cfg = Path("interference").resolve()
-    cfg.mkdir(exist_ok=True)
+    cfg = (ROOT / "interference").resolve()
+    cfg.mkdir(parents=True, exist_ok=True)
     (cfg / "haproxy.cfg").write_text("defaults\n  mode http\n  timeout connect 2s\n  timeout client 30s\n  timeout server 30s\n"
                                      "frontend f\n  bind :8080\n  http-request return status 200\n")
     cpus = os.environ.get("LOAD_CPUS", "10-13")
@@ -215,7 +216,7 @@ def interference(state):
                     sh("docker", "run", "-d", "--rm", "--name", "pilot-noise", "--network", "k3d-pilot", "--cpuset-cpus", cpus,
                        "-v", f"{Path('load.js').resolve()}:/load.js:ro", "grafana/k6:2.4.0", "run", "--quiet", "--no-usage-report",
                        "-e", "SITUATION=history", "-e", f"PEAK={state['peak']}", "-e", "URL=http://pilot-dummy:8080", "-e", "OUT=/tmp", "/load.js")
-                out = run(f"interference/{kind}-{i}", "flat", "fixed", 1, rate, REPLICAS=8, IDLE=20)
+                out = run(ROOT / f"interference/{kind}-{i}", "flat", "fixed", 1, rate, REPLICAS=8, IDLE=20)
             finally:
                 subprocess.run(["docker", "rm", "-f", "pilot-noise", "pilot-dummy"], capture_output=True, check=False)
             seen[kind].append((k6(out)[0], cpu_per_request(out)))
@@ -239,7 +240,7 @@ def check_interference(state):
 
 def noise(state, numbers):
     for i in numbers:
-        out = run(f"noise/{i}", "launch", "fixed", 1, state["peak"], REPLICAS=8)
+        out = run(ROOT / f"noise/{i}", "launch", "fixed", 1, state["peak"], REPLICAS=8)
         state.setdefault("noise", {})[str(i)] = [k6(out)[0], cpu_per_request(out)]
         save(state)
     if len(state["noise"]) > 1:
@@ -266,10 +267,10 @@ def settings(state):
             "reactive_costs": (r"(^FILL=)[\d.]+", "settings.env", [0.65, 0.75, 0.85])}
 
 
-def ideal_cpu(out, cap):
-    """Core-seconds if the pod count were always the smallest that carries the planned rate."""
+def ideal_cpu(out, cap, version="v1"):
+    """Core-seconds if the pod count were always the smallest that carries the planned rate on this version."""
     knots = json.loads((out / "knots.json").read_text())
-    return sum(next((n for n in range(1, 13) if not judge.is_short(judge.line(knots, t), {"v1": n, "v2": 0}, cap)), 12)
+    return sum(next((n for n in range(1, 13) if not judge.is_short(judge.line(knots, t), {version: n}, cap)), 12)
                * judge.POD_CORES for t in range(judge.WINDOW))
 
 
