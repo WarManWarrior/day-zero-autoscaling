@@ -55,8 +55,9 @@ Two services have a second release (`MODULE=app_v2`), so the study can include a
 ## Files
 - `services/`: one folder per service, one image for all. `SERVICE` picks which one a pod runs
 - `manifests.py`: the list of services, routes and pod sizes. Prints the Kubernetes set-up, including HAProxy's rules
-- `load.js`: the shoppers, as 600 waiting users or as a fixed arrival rate, with a mixed, cheap or heavy set of actions
+- `load.js`: the shoppers, as 600 waiting users, as users who follow a real app's traffic, or as a fixed arrival rate, with a mixed, cheap or heavy set of actions
 - `measure.py`: CPU and memory per request. Writes costs in the format `pilot/controllers/day_zero.py` reads
+- [`study/`](study/README.md): five autoscalers compared on this shop at first launch, with real traffic patterns
 
 ## Run it
 Needs a cluster whose node has at least 6 free processors, and Docker. It uses the pilot's ports, so **don't start it while the
@@ -102,7 +103,7 @@ and 55% of the CPU. 600 users on a cluster with enough room to scale has **not b
 | As it stands | Not usable. It reads every route HAProxy reports and stops deciding when it meets one without a cost |
 | Showing each copy of it one service's routes | Works. With one copy each for storefront, photos, recommendations, accounts and reports, all five scaled during a 400-user run |
 
-That filter was a throwaway wrapper. What the main study needs, in order:
+That filter was a throwaway wrapper. What the main study needs, in order. [`study/`](study/README.md) now has first versions of 1 to 3:
 1. **A route filter**, so that one autoscaler runs per service. A few lines.
 2. **Smoother counting of rare, heavy requests.** Photos arrive about once a second, so counts over 5 s jump around. The method took
    that for growth and went to 7 photo pods, when 4 had been enough at that load.

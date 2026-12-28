@@ -28,15 +28,16 @@ def test_pods_are_priced_at_the_number_that_will_run():
     assert RISING.factor(30) == 2.0 and RISING.factor(0.2) == 1.0
 
 
+@pytest.mark.parametrize("chance", [0.0, 2.0])                # 2.0 is the shop's setting: it must not change the pilot either
 @pytest.mark.parametrize("situation", ["launch", "release"])
-def test_without_the_new_parts_every_pilot_decision_is_the_same(situation):
+def test_without_the_new_parts_every_pilot_decision_is_the_same(situation, chance):
     """Replays all of the pilot's logged request rates through today's code."""
     if not (KIT / "runs" / situation).exists():
         pytest.skip("needs the pilot's raw data")
     for arm, fill, forecast in (("ours", 0.75, True), ("reactive_costs", 0.65, False)):
         for seed in "12345":
             version, compared, different = "v1", 0, 0
-            policy = DayZeroPolicy(RouteCosts.load(KIT / "costs/v1.json"), fill=fill, forecast=forecast)
+            policy = DayZeroPolicy(RouteCosts.load(KIT / "costs/v1.json"), fill=fill, forecast=forecast, chance=chance)
             for line in (KIT / "runs" / situation / arm / seed / "scaler.log").read_text().splitlines():
                 d = json.loads(line) if line.startswith("{") else {}
                 if d.get("event") == "costs_loaded":
