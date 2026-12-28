@@ -1,7 +1,6 @@
-# Second round: proposed design (28 December 2026)
+# Second round: design (28 December 2026)
 
-**Status: a proposal, revised after a review. Nothing here has been built or run.** The success rule and number of runs wait for the
-owner's confirmation. The [pilot's result](RESULTS.md) stands whatever comes out of this round, and the two sets of runs are never pooled.
+**Status: the owner confirmed the success rule and 5 pairs on 28 December 2026. Nothing has been run,** and the start date is open. The [pilot's result](RESULTS.md) stands whatever comes out of this round, and the two sets of runs are never pooled.
 
 ## Question
 The pilot's method ran one pod too few after the costlier release, because its costs came from a pod running alone. Do costs measured with
@@ -63,7 +62,7 @@ A [first replay](../prior/second_round_replay.py) shows why the setting has to b
 number of pods, the pilot's 0.75 would ask for 11 pods at the release, where 8 are enough. That is arithmetic using the pilot's load
 tests, not a result.
 
-## Proposed success rule
+## Success rule (confirmed by the owner on 28 December 2026, before any run)
 The pilot's rule, unchanged. In **both** situations, against the competitor with the lowest average time short:
 1. at least 30% and at least 10 s less time short;
 2. at most 10% more CPU;
@@ -104,6 +103,5 @@ From the pilot's timings, a first launch takes about 14 minutes and a release ab
 | Costs, capacities, history, noise and interference | | about 8 hours (a guess) |
 | Tuning | 33 | about 9 hours |
 | Comparison, 5 pairs | 75 | about 21 hours |
-| Comparison, 10 pairs instead | 150 | about 41 hours |
 
 The campaign can stop between runs, so this can be spread over several nights.
