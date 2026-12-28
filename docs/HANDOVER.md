@@ -1,6 +1,6 @@
 # Handover
 
-What someone needs to take this project over. Last updated 28 December 2026 (India time).
+What someone needs to take this project over. Last updated 29 December 2026 (India time).
 
 ## In short
 Autoscalers that forecast need a service's history. A new service has none, and a release that makes requests costlier
@@ -13,6 +13,9 @@ The base paper is Ahmad et al., *Journal of Systems & Software* 225 (2025) 11239
 **State:** the pilot is finished and failed its rule. Our method clearly won at first launch (9.8 s short of capacity, against 49.8 s
 for the best competitor) and lost after the costlier release (423 s against 41.6 s), where it ran one pod too few. This was
 predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and limits. The second round's design and code are ready, and nothing has been run.
+
+On the 12-service shop, at first launch only and with 600 users following real Azure patterns, our method had 11 s of poor service against 30 s for the best competitor, but set aside 21% more CPU where the rule allows 10%. It failed that rule as well
+([results](../pilot/results/real-traffic-shop/README.md)).
 
 ## Where things are
 | Path | Contents |
@@ -106,7 +109,7 @@ of the forecast. The pilot tuned them to different targets (0.75 and 0.65), so i
 | Forecast | Prophet, 22 trained models | Short projection of current growth |
 | After a costlier release | Paper does not discuss it | Loads costs measured for the new version |
 | Several services | Yes, and shares capacity between them | One service only |
-| Tested on | AWS, 11 services | Local cluster, one synthetic app. A 12-service shop is built but no autoscaler has been compared on it |
+| Tested on | AWS, 11 services | Local cluster, one synthetic app. Then a 12-service shop at first launch, one autoscaler per service |
 
 ## Closest prior work
 - **Ursa** (HPCA 2024, [arXiv 2401.02920](https://arxiv.org/abs/2401.02920)) is the closest. It profiles services before

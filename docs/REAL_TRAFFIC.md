@@ -1,5 +1,5 @@
 # First launch with real traffic patterns: design (28 December 2026)
-**Status: approved by the owner for the night of 28 December. Nothing has been run or judged yet.** The test runs on the 12-service
+**Status: finished on 29 December. Our method failed the rule, on CPU: see the [results](../pilot/results/real-traffic-shop/README.md).** The rest of this page is the design as it stood before the runs. The test ran on the 12-service
 [shop](../shop/README.md). The pilot's small app is the backup if the shop doesn't work on the study's machine.
 
 ## Question

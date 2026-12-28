@@ -344,14 +344,20 @@ def poor_seconds(out):
 
 def score(out):
     """(poor seconds, core-seconds of CPU set aside in all services)."""
+    return BIN * sum(poor_seconds(out)), sum(held_cpu(out).values())
+
+
+def held_cpu(out):
+    """Core-seconds set aside in each service."""
     began, rows = float((out / "start.txt").read_text()), {}
     for r in csv.DictReader((out / "pods.csv").open()):
         rows[int(float(r["epoch"]) - began + 1000) - 1000] = r
-    cores = 0
+    cores = dict.fromkeys(manifests.SERVICES, 0)
     for t in range(WINDOW):
         r = next(rows[t - k] for k in range(6) if t - k in rows)
-        cores += sum(int(r[f"{s}_held"]) * cpu / 1000 for s, (cpu, _, _) in manifests.SERVICES.items())
-    return BIN * sum(poor_seconds(out)), cores
+        for s, (cpu, _, _) in manifests.SERVICES.items():
+            cores[s] += int(r[f"{s}_held"]) * cpu / 1000
+    return cores
 
 
 def order():
@@ -440,15 +446,31 @@ def graphs():
 
     data = results()
     names = {a: plot.NAMES[a] for a in ARMS}
+    mean, best, *_ = decide(data)
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True, layout="constrained")
     for i, label in enumerate((f"Seconds of poor service, of {WINDOW}", "CPU set aside, all services (core-seconds)")):
         values = {a: [r[i] for r in v] for a, v in data.items()}
-        plot.dots(axes[i], names, values, ",.0f")
-        axes[i].set_xlim(0, 1.12 * max(x for v in values.values() for x in v) or 1)
+        plot.dots(axes[i], names, values, ",.0f", limit=(None, judge.MAX_CPU * mean[best][1])[i])
+        top = 1.12 * max(x for v in values.values() for x in v) or 1
+        axes[i].set_xlim(-0.02 * top, top)
         axes[i].set_xlabel(label)
     note = "Dot: one of five Azure patterns. Black tick and number: mean. Early results: no autoscaler was tuned for the shop."
     fig.supxlabel(note, fontsize=8, color=plot.SOFT)
     plot.save(fig, RESULTS, "summary", "E-commerce shop, first launch, 600 users with real traffic patterns", "")
+
+    # Where the CPU went: each service's share, ours against the best competitor.
+    use = {a: {s: st.mean(held_cpu(HERE / "runs" / a / str(p))[s] for p in PATTERNS) for s in manifests.SERVICES} for a in ("ours", best)}
+    ranked = sorted(manifests.SERVICES, key=lambda s: use["ours"][s])
+    fig, ax = plt.subplots(figsize=(8, 4.6), layout="constrained")
+    for y, s in enumerate(ranked):
+        for a, shift, colour in (("ours", 0.2, plot.BLUE), (best, -0.2, plot.OTHER)):
+            ax.barh(y + shift, use[a][s], height=0.36, color=colour, label=names[a] if y == 0 else None)
+            ax.annotate(f" {use[a][s]:,.0f}", (use[a][s], y + shift), va="center", fontsize=8)
+    ax.set_yticks(range(len(ranked)), [s.capitalize() for s in ranked], color=plot.INK)
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel("CPU set aside in one 10-minute run, mean of five (core-seconds)")
+    ax.legend(loc="lower right")
+    plot.save(fig, RESULTS, "cpu-by-service", "Where the CPU went: ours and the best competitor", "")
 
     fig, axes = plt.subplots(len(ARMS) + 1, len(PATTERNS), figsize=(14, 11), sharex=True, sharey="row", squeeze=False, layout="constrained")
     most = 0

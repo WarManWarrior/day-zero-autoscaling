@@ -189,6 +189,7 @@ def main():
         page += ["", f"Raw data: [`{r['folder']}`](../../{r['folder']})"]
         (OUT / "runs" / f"{name}.md").write_text("\n".join(page) + "\n", encoding="utf-8")
     head = ["No.", "Started (IST)", "Purpose", "Test", "What was tested", "Seed", "Peak load", "Short of capacity", "CPU set aside", "p95 latency", "Failed", "Status"]
+    shop = (OUT / "real-traffic-shop/README.md").exists()          # written after its runs, by hand and by shop_study.py
     graphs = [("What each number of pods can carry", "capacity"), ("The noise and interference checks", "checks"),
               ("Tuning: every setting tried (practice, not results)", "tuning-practice")]
     if done >= TOTAL:
@@ -203,9 +204,12 @@ def main():
         "- **CPU set aside:** core-seconds reserved for pods. Lower is cheaper.",
         "- **p95 latency:** 95% of requests were answered faster than this. **-** means the measure doesn't apply to that run.",
         f"- The overall verdict comes from `python3 {VERDICT}`. For a spreadsheet, open `runs.csv`.", "",
+        *(["The first launch on the 12-service shop with real traffic patterns has [its own page](real-traffic-shop/README.md).", ""] if shop else []),
         "## Comparison graphs", *(f"- [{text}](graphs/{file}.png)" for text, file in graphs), "", "## Every run", "",
         "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), *index]) + "\n", encoding="utf-8")
-    pictures = "".join(f'<section><h2>{html.escape(text)}</h2><img loading="lazy" alt="" src="graphs/{file}.png"></section>' for text, file in graphs)
+    pictures = ''.join(f'<section><h2>E-commerce shop, real traffic patterns: {html.escape(text)}</h2><img loading="lazy" alt="" src="real-traffic-shop/{file}.png"></section>'
+                       for text, file in (("poor service and CPU", "summary"), ("CPU in each service", "cpu-by-service"), ("every run over time", "over-time"))) if shop else ""
+    pictures += "".join(f'<section><h2>{html.escape(text)}</h2><img loading="lazy" alt="" src="graphs/{file}.png"></section>' for text, file in graphs)
     (OUT / "index.html").write_text(f'''<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Results of every run</title>
 <style>body{{font:15px sans-serif;max-width:800px;margin:2em auto;padding:0 1em;color:#222}}section{{border-top:1px solid #ccc;padding:.5em 0}}h2{{font-size:1.1em}}img{{width:100%}}</style>
 <h1>Results of every run, in order</h1><p>{ROUND} progress: {done} of {TOTAL} runs finished.{"" if done >= TOTAL else f" {ROUND} results stay hidden until all {TOTAL} are finished."}
