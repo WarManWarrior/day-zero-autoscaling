@@ -86,7 +86,10 @@ nobody can beat it by 10 s. That would be reported as a fail, and the rule doesn
 ## Before any run
 - Replay the finished controller on the pilot's logs. Done on 28 December 2026. With the new parts off it repeats the pilot's
   decisions, apart from one that the pilot's own code also repeats differently, because the log uses another clock. With them on,
-  the live check acts on the full pods of release seeds 2, 3 and 5. This can't show what would have happened next.
+  the live check calls the pods full in all four releases that stayed at 7 pods, about two minutes in. It also does so in some that
+  had 8, where pods ran close to their limit, so it may buy a ninth. With the pilot's own costs it raises them by 1.4 times at launch and
+  1.6 at the release. With costs that rise with pods (stand-ins from the pilot's load tests) it raises nothing. A replay can't show what
+  would have happened next.
 - Try the live check, the target reset and one run of every new version on the real cluster, and discard those runs.
 - Repeat the noise check (limit 10%) and the interference check (limit 5%). The second failed twice before the pilot. If it fails again, the
   results carry the same warning.
