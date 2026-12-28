@@ -277,6 +277,11 @@ request than the same setting on the other seed. Pairs outside that period agree
 
 The repeats run on the idle laptop, just before the repeated noise check.
 
+**Outcome (added 28 December 2026):** the repeats changed `prophet` from 25 to 15 s and nothing else. Two pauses at the owner's request
+interrupted a repeat each time; those partial runs are in `discarded/` and were done again in full. A clean-up program ran for about
+40 s during the `hpa_cpu` 80 repeat. The run was kept, because its CPU matched its partner's (1.11 and 1.13 times the ideal). The
+noise check then passed: 3.9% in p95 and 2.9% in CPU per request.
+
 ### When a run is rejected because its autoscaler stopped (written 27 December 2026, before any pilot run)
 Until now a run counted even if its autoscaler had crashed or could no longer read its metrics. The same demand now holds for all five:
 it must still be working when the load ends.
@@ -320,8 +325,6 @@ Found by a few searches, not a systematic review. Check every entry before citin
 - Smart HPA, arXiv 2403.07909
 
 ## Next steps
-Done: set-up checks, load tests, peak rate, cost measurements and tuning.
-1. On the idle laptop, repeat the four tuning runs and the failed noise check, then commit the settings.
-2. Run the pilot, apply `judge.py`, draw the graphs and report the result.
-3. Build and test the second round.
-4. Settle the main study's method changes, workloads and deciding measures, then run it.
+Done: the pilot, which failed its rule ([results](RESULTS.md)). First launch passed; the costlier release failed as predicted.
+1. Write down the second round's rule, seeds and settings, then build and run it.
+2. Settle the main study's method changes, workloads and deciding measures, then run it.
