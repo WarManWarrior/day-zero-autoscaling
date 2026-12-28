@@ -1,6 +1,7 @@
 """First launch of the 12-service shop with 600 users following real Azure patterns (docs/REAL_TRAFFIC.md). Early results, nothing is tuned.
 
   python3 shop_study.py costs          with the shop running and idle: costs.json from measure.py's output, and calls per action
+  python3 shop_study.py loaded         then: corrects costs.json to what a request costs in a pod under the full load
   python3 shop_study.py trial ARM N    one trial run of pattern N, kept in trials/ and never judged. ARM can be "fixed"
   python3 shop_study.py run            all 25 runs; safe to restart, finished ones are never repeated
   python3 shop_study.py judge          only when all 25 are done
@@ -113,6 +114,66 @@ def combine(rows, calls, startups):
                   "startup_seconds": startups[s], "calls_per_action": {p: calls[p][s] for p in cost},
                   "cpu_per_own_request": work / reach if reach else None}
     return out
+
+
+def answered():
+    """Requests each backend has answered properly. Those that HAProxy turned away used no CPU in a pod."""
+    import urllib.request
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://localhost:30404/metrics", timeout=5) as r:
+        page = r.read().decode()
+    out = {}
+    for name, n in re.findall(r'haproxy_backend_http_responses_total\{proxy="(r_[^"]+)",code="[23]xx"\} (\S+)', page):
+        out[name] = out.get(name, 0) + float(n)
+    return out
+
+
+def loaded_costs(users=USERS, seconds=60):
+    """A request costs more in a busy pod than alone. Load the shop with steady users, one pod for the service being measured and plenty
+    for the others, and multiply that service's costs by CPU really used / CPU the costs from measure.py explain."""
+    import measure
+    costs = json.loads(COSTS.read_text())
+    if any("loaded_factor" in c for c in costs.values()):
+        raise SystemExit("costs.json is already corrected; make it again with `costs` first")
+    alone = {s: json.loads((HERE.parent / f"out/costs/{s}.json").read_text())["cpu_seconds"] for s in costs}
+    need = {s: users / 3 * sum(share * c["cpu_seconds"][manifests.backend("storefront", p)] for p, share in path_shares().items()) / c["pod_cores"]
+            for s, c in costs.items()}                  # pods kept busy at the peak, by the costs from measure.py
+    busy = [s for s in costs if need[s] > 0.25]         # the others never fill one pod, so they keep one throughout
+    used, explained = dict.fromkeys(costs, 0.0), dict.fromkeys(costs, 0.0)
+    deploy()
+    time.sleep(20)
+    watched = list(costs)
+    first = measure.read_all(watched)
+    time.sleep(20)
+    idle = {s: (b - first[s][0]) / (t - first[s][1]) for s, (b, t) in measure.read_all(watched).items()}
+    for service in busy:
+        for s in busy:
+            kubectl("-n", "shop", "scale", f"deploy/{s}", f"--replicas={1 if s == service else int(need[s] / 0.4) + 1}")
+        for s in busy:
+            kubectl("-n", "shop", "rollout", "status", f"deploy/{s}", "--timeout=300s")
+        time.sleep(25)                                  # pods on their way out must be gone
+        count = [service, *(s for s in costs if s not in busy)]
+        load = subprocess.Popen(
+            ["docker", "run", "--rm", "--name", "pilot-k6", "--network", NETWORK, "--cpuset-cpus", LOAD_CPUS, "-v", f"{HERE.parent}/load.js:/load.js:ro",
+             "grafana/k6:2.4.0", "run", "--quiet", "--no-usage-report", "-e", f"URL=http://{NODE}:30080", "-e", f"USERS={users}", "-e", "RAMP=10s",
+             "-e", f"HOLD={seconds + 20}s", "-e", "OUT=/tmp", "/load.js"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(20)
+        before, cpu = answered(), measure.read_all(count)
+        time.sleep(seconds)
+        after, end = answered(), measure.read_all(count)
+        load.wait()
+        for s in count:
+            took = end[s][1] - cpu[s][1]
+            used[s] += end[s][0] - cpu[s][0] - idle[s] * took
+            explained[s] += sum((after[r] - before.get(r, 0)) * c for r, c in alone[s].items() if r in after)
+        say(f"{service}: its pod was {(end[service][0] - cpu[service][0]) / took / costs[service]['pod_cores']:.0%} busy, "
+            f"factor {used[service] / explained[service]:.2f}")
+    COSTS.write_text(json.dumps({s: correct(c, used[s] / explained[s]) for s, c in costs.items()}, indent=1))
+    say(str({s: round(used[s] / explained[s], 2) for s in costs}))
+
+
+def correct(costs, factor):
+    return {**costs, "cpu_seconds": {r: c * factor for r, c in costs["cpu_seconds"].items()},
+            "cpu_per_own_request": costs["cpu_per_own_request"] * factor, "loaded_factor": round(factor, 3)}
 
 
 def rate_target(costs):
@@ -422,8 +483,8 @@ def main():
         one_run(out, rest[0], int(rest[1]))
         print(out, (out / "INVALID").read_text() if (out / "INVALID").exists() else "valid", score(out))
         print((out / "k6.log").read_text()[-1500:])
-    elif what in ("costs", "run", "judge", "graphs"):
-        {"costs": make_costs, "run": run_all, "judge": report, "graphs": graphs}[what]()
+    elif what in ("costs", "loaded", "run", "judge", "graphs"):
+        {"costs": make_costs, "loaded": loaded_costs, "run": run_all, "judge": report, "graphs": graphs}[what]()
     else:
         print(__doc__)
 

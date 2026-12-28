@@ -36,6 +36,13 @@ def test_rate_target_is_three_quarters_of_what_a_pod_carries():
     assert study.rate_target(c) == pytest.approx(0.75 * c["pod_cores"] / 0.002, rel=1e-3)
 
 
+def test_costs_under_load_raise_the_estimate_and_lower_the_rate_target():
+    before = table()["photos"]
+    after = study.correct(before, 1.5)
+    assert after["cpu_seconds"]["r_storefront_photo"] == pytest.approx(0.003)
+    assert study.rate_target(after) == pytest.approx(study.rate_target(before) / 1.5)
+
+
 def test_every_service_gets_the_same_limits_from_both_ordinary_autoscalers():
     costs = {s: {**c, "cpu_per_own_request": 0.002} for s, c in table().items()}
     for arm, top in (("hpa_cpu", "maxReplicas"), ("hpa_rate", "maxReplicaCount")):
