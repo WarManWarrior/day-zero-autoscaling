@@ -326,5 +326,5 @@ Found by a few searches, not a systematic review. Check every entry before citin
 
 ## Next steps
 Done: the pilot, which failed its rule ([results](RESULTS.md)). First launch passed; the costlier release failed as predicted.
-1. Write down the second round's rule, seeds and settings, then build and run it.
+1. Confirm the [second round's proposed design](SECOND_ROUND.md), then build and run it.
 2. Settle the main study's method changes, workloads and deciding measures, then run it.
