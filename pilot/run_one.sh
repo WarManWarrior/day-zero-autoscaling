@@ -3,6 +3,7 @@
 # fixed pods:  PEAK=.. REPLICAS=8 RUNS=noise ./run_one.sh launch fixed 1
 # load test:   PEAK=.. REPLICAS=4 VERSION=v2 RUNS=capacity/v2-4-900rps ./run_one.sh flat fixed 1
 # RUNS picks the results folder (default runs, which judge.py reads); use tuning, noise or capacity otherwise.
+# real traffic: PEAK=1339 RUNS=trace-trial ./run_one.sh trace <autoscaler> <1-5>        uses traces/launch-<seed>.json
 # Starts from an empty namespace, runs one test and leaves the raw files in runs/.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -10,6 +11,7 @@ sit=$1 arm=$2 seed=$3 out=${RUNS:-runs}/$1/$2/$3 dir=autoscalers/$2
 exec 9>/tmp/pilot-run.lock; flock -w 1800 9 || { echo "another run is still going" >&2; exit 1; }   # held until this run ends
 [ -e "$out" ] && { echo "$out exists; never overwrite a run" >&2; exit 1; }
 mkdir -p "$out"; chmod 777 "$out"
+[ "$sit" != trace ] || cp "traces/launch-$seed.json" "$out/trace.json"
 export OUT="$PWD/$out" SITUATION="$sit"
 docker rm -f pilot-scaler pilot-k6 >/dev/null 2>&1 || true   # left over if an earlier run was killed
 kubectl delete namespace pilot --ignore-not-found --wait

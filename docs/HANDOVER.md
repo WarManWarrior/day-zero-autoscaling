@@ -24,6 +24,7 @@ predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and lim
 | `pilot/README.md` | How to set up and run the pilot, and what has been checked |
 | `pilot/controllers/` | The autoscalers written for this project |
 | `pilot/campaign.py` | Runs every stage of the pilot unattended |
+| `docs/REAL_TRAFFIC.md`, `pilot/real_launch.py` | First launch with traffic shaped by real Azure apps: its design and proposed rule, and the program that runs it. Not yet run |
 | `docs/SECOND_ROUND.md`, `pilot/round2.py` | The second round: its design and rule, and the program that runs it. Its data goes in `pilot/round2/` |
 | `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits, and what the method needs before it can run on it |
 | `pilot/results/` | Every run in order with a page each, and the graphs. Rebuilt by `summarise.py` and `plot.py` |

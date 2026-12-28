@@ -1,5 +1,6 @@
 // k6 run --no-usage-report -e SITUATION=launch|release|history -e SEED=1 -e PEAK=<req/s> -e URL=http://... load.js
 // Capacity tests: -e SITUATION=flat -e PEAK=<req/s>
+// Real traffic: -e SITUATION=trace, with the shape in OUT/trace.json (from traces.py) and PEAK ignored
 import http from 'k6/http';
 import exec from 'k6/execution';
 
@@ -15,8 +16,8 @@ function rand(a) { // mulberry32: same seed and index give the same number on ev
 const history = sit === 'release' ? 300 : 0;
 const total = { flat: 120, history: 3600 }[sit] || history + 600; // "history" is an hour of v1 to train Prophet on
 const ramp = 45 + 30 * rand(seed * 7919);
-const knots = []; // [second relative to t=0, requests/s]; the rate is linear between knots
-for (let s = 0; s <= total; s += 5) {
+const knots = sit === 'trace' ? JSON.parse(open(`${__ENV.OUT || '.'}/trace.json`)).knots : []; // [second relative to t=0, requests/s]; the rate is linear between knots
+for (let s = 0; sit !== 'trace' && s <= total; s += 5) {
   const wobble = sit === 'flat' ? 1 : 0.95 + 0.1 * rand(seed * 104729 + Math.floor(s / 10));
   const up = sit === 'launch' ? Math.min(1, s / ramp) : 1;
   knots.push([s - history, Math.round(peak * up * wobble)]);

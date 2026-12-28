@@ -4,7 +4,7 @@ usage: python plot.py all [OUT_DIR]               from this folder: every graph 
        python plot.py runs RUNS_DIR OUT_DIR       every run over time, then time short, CPU, latency and failures
        python plot.py tuning prep.json OUT_DIR    the tuning runs, labelled as practice
        python plot.py capacity RUNS_DIR/capacity.json OUT_DIR
-Add --second for the second round: "all" then reads round2/ and writes round2/results/graphs.
+Add --second for the second round, or --real for the first launch with real traffic: "all" then reads and writes in its folder.
 Add --note "text" to print a warning on every graph, for example for made-up data.
 
 What counts as short of capacity comes from judge.py. Each run's shaded seconds are checked against judge.score.
@@ -22,6 +22,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 import judge
+import real_launch
 import round2
 
 NAMES = {"ours": "Ours", "reactive_costs": "Ours, no forecast", "hpa_rate": "Kubernetes, request rate",
@@ -32,7 +33,7 @@ ROUND2 = {"ours2": "Ours", "ours2_costs": "Ours, new costs only", "ours2_old_cos
           "hpa_rate": "Kubernetes, request rate", "hpa_rate_reset": "Kubernetes, rate, reset for v2",
           "hpa_cpu": "Kubernetes, CPU", "prophet": "Prophet"}
 OURS, SECOND = judge.OURS, False                         # main() changes both for the second round
-SITUATIONS = {"launch": "First launch", "release": "Costlier release"}
+SITUATIONS = {"launch": "First launch", "release": "Costlier release", "trace": "First launch, real traffic pattern"}
 INK, SOFT, GRID, OTHER = "#191919", "#666666", "#e6e6e6", "#8c8c8c"
 BLUE, ORANGE, SHORT = "#257de0", "#f47230", "#f6b7b7"
 MAX_PODS = 12
@@ -109,8 +110,8 @@ def over_time(root, situation, capacity, out, note):
             ax.set_title(f"{sum(short)} s short", color=SOFT)
         axes[0][col].plot(ticks, rate, color=SOFT, linewidth=1.5)
         axes[0][col].set_ylim(0, 1.15 * max(rate))
-        axes[0][col].set_title(f"Seed {seed}", fontweight="bold")
-        axes[-1][col].set_xlabel("Seconds after " + ("launch" if situation == "launch" else "the release"))
+        axes[0][col].set_title(f"{'Azure app' if situation == 'trace' else 'Seed'} {seed}", fontweight="bold")
+        axes[-1][col].set_xlabel("Seconds after " + ("the release" if situation == "release" else "launch"))
         axes[-1][col].set_xticks([0, 200, 400, 600])
     for row, label in enumerate(["Traffic\n(requests/s)"] + [n.replace(", ", ",\n") + "\n(pods)" for n in arms.values()]):
         axes[row][0].set_ylabel(label, color=INK)
@@ -263,12 +264,15 @@ def main():
     p.add_argument("out", type=Path, nargs="?")
     p.add_argument("--note", default="")
     p.add_argument("--second", action="store_true")
+    p.add_argument("--real", action="store_true")
     a = p.parse_args()
     if a.second:
         global OURS, SECOND
         OURS, SECOND = round2.OURS, True
         if a.what == "all":
             os.chdir(round2.ROOT)
+    if a.real and a.what == "all":
+        os.chdir(real_launch.ROOT)
     if a.what == "all":
         prep, state = Path("prep.json"), json.loads(Path("prep.json").read_text())
         capacity_graph({v: sorted([int(n), rate] for n, rate in c.items()) for v, c in state["capacity"].items()}, a.source, a.note)
@@ -276,7 +280,7 @@ def main():
         if "chosen" in state:
             tuning(prep, a.source, a.note)
         # As in summarise.py: no pilot graph until every run is in.
-        if len(list(Path("runs").glob("*/*/*/done"))) >= (round2.COMPARED if SECOND else 50):
+        if len(list(Path("runs").glob("*/*/*/done"))) >= (round2.COMPARED if SECOND else real_launch.COMPARED if a.real else 50):
             all_runs(Path("runs"), a.source, a.note)
     elif a.out is None:
         p.error("OUT_DIR is missing")

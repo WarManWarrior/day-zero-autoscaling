@@ -88,7 +88,7 @@ def run(folder, situation, arm, seed, peak, allow_invalid=False, rest=0, **env):
         except subprocess.CalledProcessError as e:
             say(f"attempt {attempt + 1} failed: {e}")
             continue
-        if situation in SITUATIONS:
+        if situation in (*SITUATIONS, "trace"):
             try:
                 if arm != "fixed" and (why := broken(out, arm)):
                     (out / "INVALID").write_text(f"INVALID: {why}\n")

@@ -63,7 +63,7 @@ requests/s would not make it scale. The main study therefore uses two other apps
 - **Online Boutique, unchanged:** the only app whose numbers can be set beside the base paper's. It uses gRPC between services,
   as far as we know, which our method does not yet read.
 
-`shop/load.js` has the 600 waiting users and a fixed rate. Trace replay is still to be written.
+`shop/load.js` has the 600 waiting users and a fixed rate. Trace replay exists for the pilot app only (`pilot/traces.py`).
 
 ### Falling traffic and the cost of spare pods (requested by the owner, 27 December 2026)
 The pilot doesn't test this. Its traffic rises, or a release arrives, and then it stays level within about 5%. The autoscalers do remove
@@ -326,5 +326,8 @@ Found by a few searches, not a systematic review. Check every entry before citin
 
 ## Next steps
 Done: the pilot, which failed its rule ([results](RESULTS.md)). First launch passed; the costlier release failed as predicted.
-1. Run the [second round](SECOND_ROUND.md) once the owner sets a start time. Its rule and 5 pairs are confirmed and its code is ready.
-2. Settle the main study's method changes, workloads and deciding measures, then run it.
+1. Run the [first launch with real traffic patterns](REAL_TRAFFIC.md) once the owner agrees its rule and a start time. It must come
+   before the second round, which changes the tuned settings.
+2. Run the [second round](SECOND_ROUND.md) once the owner sets a start time. Its rule and 5 pairs are confirmed and its code is ready.
+3. Extend the method to several services and run the real-traffic launch on the [shop](../shop/README.md) (asked for by the owner).
+4. Settle the main study's method changes, workloads and deciding measures, then run it.
