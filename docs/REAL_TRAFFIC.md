@@ -55,12 +55,13 @@ users follows the Azure pattern. What they do is `shop/load.js`'s mix of 11 acti
 - The check was added after minute-long cloud trials and before any run with 600 users. The competitors got no change, as their trials showed nothing broken.
 - In the pilot, load tests gave what a pod carries. Here it is worked out from the measured costs: a pod's CPU limit divided by the average CPU per request.
 - `shop/measure.py` measures the costs on the study's machine, one request at a time, before the runs. Start-up times come from restarting one service at a time.
-- **Costs are then corrected for load.** A request costs more in a busy pod than alone. With 600 steady users, each service that needs scaling gets one pod while the
-  others have plenty, and its costs are multiplied by the CPU it really used over the CPU its measured costs explain. Ours, ours without
+- **Costs are then corrected for load.** A request costs more in a busy pod than alone. Each service that needs scaling gets one pod while the others have plenty, and as many steady users
+  as should keep that pod about 85% busy, and its costs are multiplied by the CPU it really used over the CPU its measured costs explain. Ours, ours without
   the forecast and HPA on request rate all use the corrected costs.
 - **Why this was added:** in its first trial, HPA on request rate was given 109 requests/s as the storefront's target. A full storefront pod only carried about 102,
   so it could never add a second one, and service was poor for 435 of 600 s. That was a fault in our set-up, not a result. The correction was made after the trials of a fixed
   number of pods and HPA on request rate, during those of HPA on CPU and Prophet, and before ours had run with 600 users. Both arms whose settings changed get a new trial.
+  A first correction used 600 users for every service. That overfilled the storefront pod and charged the CPU of its failed pages to the good ones, so it was measured again with fewer users.
 - Requested CPU and memory are set low so that all pods fit on one machine. The limits, which hold a pod to its CPU, stay as they are.
 
 **Runs:** five autoscalers x five patterns = 25, each from a fresh copy of the shop, in an order drawn and committed before the first. About 15

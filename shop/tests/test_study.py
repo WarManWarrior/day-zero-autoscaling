@@ -43,6 +43,11 @@ def test_costs_under_load_raise_the_estimate_and_lower_the_rate_target():
     assert study.rate_target(after) == pytest.approx(study.rate_target(before) / 1.5)
 
 
+def test_users_for_a_nearly_full_pod():
+    assert study.users_to_fill(1.3, 600) == 280
+    assert study.users_to_fill(0.3, 600) == 600            # can't fill it, so all of them
+
+
 def test_every_service_gets_the_same_limits_from_both_ordinary_autoscalers():
     costs = {s: {**c, "cpu_per_own_request": 0.002} for s, c in table().items()}
     for arm, top in (("hpa_cpu", "maxReplicas"), ("hpa_rate", "maxReplicaCount")):

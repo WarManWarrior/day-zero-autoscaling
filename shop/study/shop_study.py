@@ -127,9 +127,15 @@ def answered():
     return out
 
 
-def loaded_costs(users=USERS, seconds=60):
-    """A request costs more in a busy pod than alone. Load the shop with steady users, one pod for the service being measured and plenty
-    for the others, and multiply that service's costs by CPU really used / CPU the costs from measure.py explain."""
+def users_to_fill(pods, most):
+    """Users who keep one pod about 85% busy, if `most` users would keep this many pods busy by the costs measured alone.
+    1.4 is what a busy storefront pod was seen to add. Overfilling the pod would count the CPU of failed pages against the good ones."""
+    return min(most, round(most * 0.85 / (1.4 * pods)))
+
+
+def loaded_costs(users=USERS, seconds=90):
+    """A request costs more in a busy pod than alone. Load the shop with steady users, one nearly full pod for the service being measured
+    and plenty for the others, and multiply that service's costs by CPU really used / CPU the costs from measure.py explain."""
     import measure
     costs = json.loads(COSTS.read_text())
     if any("loaded_factor" in c for c in costs.values()):
@@ -154,7 +160,7 @@ def loaded_costs(users=USERS, seconds=60):
         count = [service, *(s for s in costs if s not in busy)]
         load = subprocess.Popen(
             ["docker", "run", "--rm", "--name", "pilot-k6", "--network", NETWORK, "--cpuset-cpus", LOAD_CPUS, "-v", f"{HERE.parent}/load.js:/load.js:ro",
-             "grafana/k6:2.4.0", "run", "--quiet", "--no-usage-report", "-e", f"URL=http://{NODE}:30080", "-e", f"USERS={users}", "-e", "RAMP=10s",
+             "grafana/k6:2.4.0", "run", "--quiet", "--no-usage-report", "-e", f"URL=http://{NODE}:30080", "-e", f"USERS={users_to_fill(need[service], users)}", "-e", "RAMP=10s",
              "-e", f"HOLD={seconds + 20}s", "-e", "OUT=/tmp", "/load.js"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(20)
         before, cpu = answered(), measure.read_all(count)
@@ -165,7 +171,7 @@ def loaded_costs(users=USERS, seconds=60):
             took = end[s][1] - cpu[s][1]
             used[s] += end[s][0] - cpu[s][0] - idle[s] * took
             explained[s] += sum((after[r] - before.get(r, 0)) * c for r, c in alone[s].items() if r in after)
-        say(f"{service}: its pod was {(end[service][0] - cpu[service][0]) / took / costs[service]['pod_cores']:.0%} busy, "
+        say(f"{service}: with {users_to_fill(need[service], users)} users its pod was {(end[service][0] - cpu[service][0]) / took / costs[service]['pod_cores']:.0%} busy, "
             f"factor {used[service] / explained[service]:.2f}")
     COSTS.write_text(json.dumps({s: correct(c, used[s] / explained[s]) for s, c in costs.items()}, indent=1))
     say(str({s: round(used[s] / explained[s], 2) for s in costs}))
