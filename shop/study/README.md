@@ -12,7 +12,7 @@ Needs the pilot's cluster with KEDA, and the images `shop:1`, `redis:7.4-alpine`
 image will do, because the code is mounted from this repository. Don't use the machine for anything else during a run.
 ```bash
 python3 -c "import shop_study; shop_study.deploy()" && (cd .. && python3 measure.py)     # on an idle machine
-python3 shop_study.py costs
+python3 shop_study.py costs && python3 shop_study.py loaded
 python3 shop_study.py trial fixed 4              # then one trial of each autoscaler
 nohup python3 shop_study.py run >> log.txt 2>&1 &
 python3 shop_study.py judge && python3 shop_study.py graphs

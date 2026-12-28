@@ -4,9 +4,11 @@ Experiments and paper on proactive autoscaling for services that have no usage h
 [ProSmart HPA](https://doi.org/10.1016/j.jss.2025.112390) and using
 [CloudForge](https://github.com/WarManWarrior/CloudForge) as the system under study.
 
-**Status (28 December 2026):** the 50-run pilot is finished and **failed its success rule**, which was fixed before any run. At first
+**Status (29 December 2026):** the 50-run pilot is finished and **failed its success rule**, which was fixed before any run. At first
 launch our method was short of capacity for 9.8 s of 600, against 49.8 s for the best competitor, with 2% more CPU. After a costlier
 release it was short for 423 s, against 41.6 s. A second round to fix that is ready but not yet run. See the [results](docs/RESULTS.md).
+
+**First launch on the 12-service shop:** with 600 users following real Azure patterns, our method had 11 s of poor service against 30 s for the best competitor, but set aside 21% more CPU where the rule allows 10%, and lost one of five patterns, so it **failed** too. See the [results](pilot/results/real-traffic-shop/README.md).
 
 ![Time short of capacity and CPU used, every pilot run](pilot/results/graphs/summary.png)
 
@@ -16,6 +18,7 @@ release it was short for 423 s, against 41.6 s. A second round to fix that is re
 | [`docs/PLAN.md`](docs/PLAN.md) | Research question, experiment design, success rule and next steps |
 | [`docs/RESULTS.md`](docs/RESULTS.md) | The pilot's results, checks and limits |
 | [`pilot/results/`](pilot/results/README.md) | Every run in order, with a page each, a spreadsheet and graphs |
+| [`docs/REAL_TRAFFIC.md`](docs/REAL_TRAFFIC.md) | Design and rule of the first launch on the shop with real traffic patterns ([results](pilot/results/real-traffic-shop/README.md)) |
 | [`docs/HANDOVER.md`](docs/HANDOVER.md) | Everything needed to take the project over: architecture, decisions, limits |
 | [`docs/BASE_PAPER.md`](docs/BASE_PAPER.md) | What the base paper does, measures and leaves open |
 | [`docs/FINDINGS.md`](docs/FINDINGS.md) | What is known about CloudForge, including its weaknesses |

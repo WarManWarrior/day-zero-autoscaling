@@ -327,9 +327,8 @@ Found by a few searches, not a systematic review. Check every entry before citin
 
 ## Next steps
 Done: the pilot, which failed its rule ([results](RESULTS.md)). First launch passed; the costlier release failed as predicted.
-1. Run the [first launch with real traffic patterns](REAL_TRAFFIC.md) on the [shop](../shop/README.md), night of 28 December, with the
-   pilot's settings and one autoscaler per service. If the shop doesn't work, use the small app; that must come before the second round,
-   which changes the tuned settings.
-2. Run the [second round](SECOND_ROUND.md) once the owner sets a start time. Its rule and 5 pairs are confirmed and its code is ready.
-3. Improve the method for several services (steadier counting of rare heavy requests, tuning for the shop) and test it there again.
-4. Settle the main study's method changes, workloads and deciding measures, then run it.
+Done: the [first launch with real traffic patterns](REAL_TRAFFIC.md) on the shop. Best service of the methods in the rule, but failed on CPU ([results](../pilot/results/real-traffic-shop/README.md)).
+1. Run the [second round](SECOND_ROUND.md) once the owner sets a start time. Its rule and 5 pairs are confirmed and its code is ready.
+2. Make the method spend less CPU on rare, heavy requests (photos, reports, sign-ins), tune every autoscaler for the shop, and test there again
+   on new patterns.
+3. Settle the main study's method changes, workloads and deciding measures, then run it.

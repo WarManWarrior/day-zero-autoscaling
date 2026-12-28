@@ -21,5 +21,6 @@ Read these before starting work:
 
 ## Status
 The pilot is finished and failed its rule: our method passed at first launch and failed after the costlier release
-(`docs/RESULTS.md`). Never change or re-run it to improve the verdict. Next: write the second round's rule and settings, then run it
+(`docs/RESULTS.md`). The first launch on the shop with real traffic patterns is finished and failed on CPU
+(`pilot/results/real-traffic-shop/README.md`). Never change or re-run either to improve the verdict. Next: write the second round's rule and settings, then run it
 (`docs/PLAN.md`).
