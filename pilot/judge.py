@@ -72,12 +72,12 @@ def verdict(cut, saved, cpu, wins, n):
     return "ADD 5 RUNS" if n == 5 and cut >= 0.15 and saved >= MIN_SECONDS and cpu <= 1.20 else "FAIL"
 
 
-def main(root, ours=OURS, counted=None, title="PILOT", scale=1.0):
+def main(root, ours=OURS, counted=None, title="PILOT", scale=1.0, situations=("launch", "release"), zero_ties=False):
     """counted: the competitors in each situation, if they differ from the pilot's. scale: what if every capacity were this many
-    times what was measured?"""
+    times what was measured? zero_ties: a pair in which neither was ever short doesn't count against ours, if it won at least 3 others."""
     capacity = {v: [[n, c * scale] for n, c in points] for v, points in json.loads((root / "capacity.json").read_text()).items()}
     results = []
-    for sit in ("launch", "release"):
+    for sit in situations:
         data = {a.name: {s.name: score(s, capacity) for s in sorted(a.iterdir())} for a in sorted((root / sit).iterdir())}
         rivals = counted[sit] if counted else COUNTED
         seeds = sorted(data[ours])
@@ -94,6 +94,8 @@ def main(root, ours=OURS, counted=None, title="PILOT", scale=1.0):
         cut = 1 - mean[ours][0] / mean[best][0] if mean[best][0] else 0
         saved, cpu = mean[best][0] - mean[ours][0], mean[ours][1] / mean[best][1]
         wins = sum(data[best][k][0] > data[ours][k][0] for k in seeds)
+        if zero_ties and wins >= 3:
+            wins += sum(data[best][k][0] == data[ours][k][0] == 0 for k in seeds)
         results.append(verdict(cut, saved, cpu, wins, len(seeds)))
         print(f"best competitor {best}: {cut:.0%} less time short ({saved:.0f} s), CPU x{cpu:.2f} -> {results[-1]}")
     final = next((v for v in ("INCOMPLETE", "FAIL", "ADD 5 RUNS") if v in results), "PASS")

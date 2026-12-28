@@ -20,6 +20,7 @@ Runs one small app under five autoscalers, at first launch and after a costlier 
 - `load.js`, `recorder.py`, `run_one.sh`: one test run
 - `campaign.py`: every remaining stage in order, unattended
 - `round2.py`: the same for the second round
+- `real_launch.py`, `traces.py`: first launch with real traffic patterns
 - `judge.py`: applies the success rule
 - `summarise.py`: numbers every run in order and writes a readable page for each
 - `plot.py`: draws the graphs from the saved files (needs matplotlib)
@@ -57,6 +58,15 @@ By hand, the steps are:
 8. `python3 plot.py all`, then `python3 summarise.py`: writes the graphs, the numbered run list and a page per run to `results/`.
    Open `results/index.html`.
    Pilot results stay hidden there until all 50 runs are finished
+
+## First launch with real traffic
+`docs/REAL_TRAFFIC.md` has the design. Rebuild `pilot-controllers`, keep the pilot's app images, and run this before the second round:
+```bash
+mkdir -p real-launch && nohup python3 real_launch.py >> real-launch/log.txt 2>&1 &
+python3 real_launch.py judge        # when all 25 runs are done
+python3 plot.py all --real && python3 summarise.py --real      # writes real-launch/results/
+```
+`traces/` already holds the five patterns; `traces.py` made them.
 
 ## Second round
 `docs/SECOND_ROUND.md` has the design. Rebuild `pilot-controllers` first, and use the app images the pilot used. Then:

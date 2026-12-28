@@ -2,6 +2,7 @@
 
 usage: python3 summarise.py        (from this folder; writes results/, and rebuilds results/runs/ each time)
        python3 summarise.py --second   the same for the second round: reads round2/, writes round2/results/
+       python3 summarise.py --real     the same for the first launch with real traffic, in real-launch/
 results/index.html         open this in a browser: every run in order, with its chart and main numbers
 results/README.md          every run in the order it was made, with its main numbers and a link to its page
 results/runs.csv           the same table for a spreadsheet
@@ -21,10 +22,11 @@ from pathlib import Path
 
 import campaign
 import judge
+import real_launch
 import round2
 
 OUT = Path("results")
-ROUND, TOTAL = "Pilot", 50                               # main() changes both for the second round
+ROUND, TOTAL, VERDICT = "Pilot", 50, "judge.py runs"      # main() changes both for the second round
 KIND = {"overload": "Overload check", "capacity": "Load test", "interference": "Interference check", "history": "Prophet's history",
         "noise": "Noise check", "noise-failed": "Noise check (failed, kept)", "tuning": "Tuning",
         "tuning-disturbed": "Tuning (laptop in use, set aside)", "smoke": "Trial run", "runs": "PILOT", "discarded": "Discarded",
@@ -34,7 +36,7 @@ NAME = {"hpa_cpu": "HPA on CPU", "hpa_rate": "HPA on request rate", "prophet": "
         "ours2": "Ours: new costs and live check", "ours2_costs": "Ours: new costs only", "ours2_old_costs": "Ours: pilot's costs, tuned again",
         "ours2_old_costs_check": "Ours: pilot's costs and live check", "ours2_no_forecast": "Ours without the forecast",
         "hpa_rate_reset": "HPA on request rate, reset for v2"}
-TEST = {"launch": "First launch", "release": "Release of v2", "flat": "Steady load", "history": "Past traffic"}
+TEST = {"launch": "First launch", "release": "Release of v2", "trace": "First launch, real traffic pattern", "flat": "Steady load", "history": "Past traffic"}
 
 
 def read(run):
@@ -58,7 +60,7 @@ def read(run):
 
 
 def measure(r, cap):
-    if r["test"] not in ("launch", "release") or not r["valid"]:
+    if r["test"] not in ("launch", "release", "trace") or not r["valid"]:
         return
     run = Path(r["folder"])
     r["short"], r["cores"] = judge.score(run, cap)
@@ -133,10 +135,13 @@ def show(r, key, form, hidden):
 
 
 def main():
+    global ROUND, TOTAL, VERDICT
     if sys.argv[1:] == ["--second"]:
-        global ROUND, TOTAL
         os.chdir(round2.ROOT)
-        ROUND, TOTAL, KIND["runs"] = "Second round", round2.COMPARED, "SECOND ROUND"
+        ROUND, TOTAL, VERDICT, KIND["runs"] = "Second round", round2.COMPARED, "round2.py judge", "SECOND ROUND"
+    if sys.argv[1:] == ["--real"]:
+        os.chdir(real_launch.ROOT)
+        ROUND, TOTAL, VERDICT, KIND["runs"] = "Real traffic", real_launch.COMPARED, "real_launch.py judge", "REAL TRAFFIC"
     state = campaign.load_state()
     cap = campaign.judge_capacity(state)
     runs = sorted((read(p.parent) for p in Path(".").rglob("start.txt") if p.parts[0] in KIND and p.read_text().strip()), key=lambda r: r["start"])
@@ -188,7 +193,7 @@ def main():
               ("Tuning: every setting tried (practice, not results)", "tuning-practice")]
     if done >= TOTAL:
         graphs += [(f"{ROUND}: time short and CPU used", "summary"), (f"{ROUND}: response times and failures", "supporting"),
-                   (f"{ROUND}: every first launch over time", "over-time-launch"), (f"{ROUND}: every release over time", "over-time-release")]
+                   (f"{ROUND}: every first launch over time", "over-time-launch"), (f"{ROUND}: every release over time", "over-time-release"), (f"{ROUND}: every run over time", "over-time-trace")]
     graphs = [(text, file) for text, file in graphs if (OUT / "graphs" / f"{file}.png").exists()]      # only what plot.py has drawn
     (OUT / "README.md").write_text("\n".join([
         "# Results of every run, in order", "", "Built from the raw data by `summarise.py`. Open a number to see that run's page and chart.", "",
@@ -197,7 +202,7 @@ def main():
         "- **Short of capacity:** seconds, out of 600, when the ready pods could not carry the load. Lower is better.",
         "- **CPU set aside:** core-seconds reserved for pods. Lower is cheaper.",
         "- **p95 latency:** 95% of requests were answered faster than this. **-** means the measure doesn't apply to that run.",
-        f"- The overall verdict comes from `python3 {'judge.py runs' if TOTAL == 50 else 'round2.py judge'}`. For a spreadsheet, open `runs.csv`.", "",
+        f"- The overall verdict comes from `python3 {VERDICT}`. For a spreadsheet, open `runs.csv`.", "",
         "## Comparison graphs", *(f"- [{text}](graphs/{file}.png)" for text, file in graphs), "", "## Every run", "",
         "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), *index]) + "\n", encoding="utf-8")
     pictures = "".join(f'<section><h2>{html.escape(text)}</h2><img loading="lazy" alt="" src="graphs/{file}.png"></section>' for text, file in graphs)
