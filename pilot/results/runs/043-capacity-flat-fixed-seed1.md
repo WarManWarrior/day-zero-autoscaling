@@ -1,0 +1,15 @@
+# Run 043: 1 fixed pod, v2
+
+**Load test** · Steady load · seed 1 · peak 175 requests/s · started 27 Dec 02:58 India time · ok
+
+| Measure | Value |
+| --- | --- |
+| Seconds short of capacity | - |
+| CPU set aside (core-seconds) | - |
+| 95% of requests were faster than | 3.3 ms |
+| Failed requests | 0.00% |
+| Requests sent, whole run | 20,996 |
+
+![Load over time](043-capacity-flat-fixed-seed1.svg)
+
+Raw data: [`capacity/v2-1-175-1/flat/fixed/1`](../../capacity/v2-1-175-1/flat/fixed/1)
