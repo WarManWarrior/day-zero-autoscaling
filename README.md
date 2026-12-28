@@ -4,14 +4,18 @@ Experiments and paper on proactive autoscaling for services that have no usage h
 [ProSmart HPA](https://doi.org/10.1016/j.jss.2025.112390) and using
 [CloudForge](https://github.com/WarManWarrior/CloudForge) as the system under study.
 
-**Status (27 December 2026):** the pilot's settings have been picked with 30 practice runs. None of the 50 pilot runs has started,
-so **there are no results yet**. A check that identical runs agree failed while the laptop was in use, and is repeated before the
-pilot can start. The success rule was fixed before any run.
+**Status (28 December 2026):** the 50-run pilot is finished and **failed its success rule**, which was fixed before any run. At first
+launch our method was short of capacity for 9.8 s of 600, against 49.8 s for the best competitor, with 2% more CPU. After a costlier
+release it was short for 423 s, against 41.6 s. A second round to fix that comes next. See the [results](docs/RESULTS.md).
+
+![Time short of capacity and CPU used, every pilot run](pilot/results/graphs/summary.png)
 
 ## What is here
 | Path | Contents |
 | --- | --- |
 | [`docs/PLAN.md`](docs/PLAN.md) | Research question, experiment design, success rule and next steps |
+| [`docs/RESULTS.md`](docs/RESULTS.md) | The pilot's results, checks and limits |
+| [`pilot/results/`](pilot/results/README.md) | Every run in order, with a page each, a spreadsheet and graphs |
 | [`docs/HANDOVER.md`](docs/HANDOVER.md) | Everything needed to take the project over: architecture, decisions, limits |
 | [`docs/BASE_PAPER.md`](docs/BASE_PAPER.md) | What the base paper does, measures and leaves open |
 | [`docs/FINDINGS.md`](docs/FINDINGS.md) | What is known about CloudForge, including its weaknesses |

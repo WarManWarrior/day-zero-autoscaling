@@ -161,7 +161,8 @@ The pilot's rule still uses only time short of capacity and CPU. Its raw data al
 to enough capacity and flapping to be reported as supporting measures.
 
 ## Graphs (requested by the owner, 27 December 2026)
-Every test gets graphs, drawn by a script from the saved raw files and kept in `docs/graphs/`. `pilot/plot.py` was written before
+Every test gets graphs, drawn by a script from the saved raw files and kept in `pilot/results/`,
+next to a numbered list with a page for every run. Pilot results stay hidden there until all 50 runs are finished. `pilot/plot.py` was written before
 any pilot run and tried only on made-up data. It takes what counts as short from `judge.py` and stops if the two disagree.
 
 | Test | Graphs |
@@ -170,7 +171,7 @@ any pilot run and tried only on made-up data. It takes what counts as short from
 | Pilot, summary | Time short and CPU for each autoscaler, one dot per run, with the success rule's limits; response times and failures separately |
 | Tuning | Time short against CPU for each setting, labelled as practice |
 | Load tests | What each number of pods carries ([drawn](graphs/capacity.png)) |
-| Noise and interference checks | To be written; includes the failed ones |
+| Noise and interference checks | One dot per run, including the failed ones |
 | Second round and main study | The same graphs, plus the traffic trace, memory, spare capacity when traffic falls, and each service of the shop |
 
 Show every run, not only averages, and draw losses the same way as wins.
@@ -198,6 +199,22 @@ not a claim in the paper.
 
 The pilot also runs our costs without the forecast (`reactive_costs`), to separate what measuring adds from what
 forecasting adds. It is reported and does not count in the rule.
+
+### Reported beside the verdict (written 27 December 2026, before any pilot run)
+These don't change the verdict.
+
+- **Capacity 5% lower and 5% higher.** The verdict is worked out again with every load-tested capacity scaled by 0.95 and 1.05.
+  The load tests are only that precise, and the case is close: 8 v2 pods carry 1,400 requests/s, while the load can touch about
+  1,406. If the verdict changes, the report says that it depends on the load tests' precision.
+- **Rejected runs**, with the reason, for each autoscaler.
+- **Two checks before judging:** every release run must really have served v2, and errors in each autoscaler's log are counted.
+  An autoscaler that kept deciding without its forecast would pass the automatic check, so any such case is reported.
+- **A known detail of the CPU measure:** the recorder counts a pod's CPU from the moment the pod exists, even before it is placed
+  on a node. A release briefly runs old and new pods together, up to 24 pods or 12 cores, and the node has 10. No pod waited for a node in the 30
+  tuning runs, but those had no release. Any wait in the pilot will be reported.
+
+`judge.py` was also corrected on 27 December, before any pilot run: a result exactly on a limit now meets it. Computer rounding had
+turned an exact 30% into slightly less, which could only have counted against our method. No limit changed.
 
 ### Departure from the protocol, recorded before the first pilot run (27 December 2026)
 The protocol says the laptop is not good enough on its own if extra load on the load generator's processors moves the
@@ -260,6 +277,25 @@ request than the same setting on the other seed. Pairs outside that period agree
 
 The repeats run on the idle laptop, just before the repeated noise check.
 
+**Outcome (added 28 December 2026):** the repeats changed `prophet` from 25 to 15 s and nothing else. Two pauses at the owner's request
+interrupted a repeat each time; those partial runs are in `discarded/` and were done again in full. A clean-up program ran for about
+40 s during the `hpa_cpu` 80 repeat. The run was kept, because its CPU matched its partner's (1.11 and 1.13 times the ideal). The
+noise check then passed: 3.9% in p95 and 2.9% in CPU per request.
+
+### When a run is rejected because its autoscaler stopped (written 27 December 2026, before any pilot run)
+Until now a run counted even if its autoscaler had crashed or could no longer read its metrics. The same demand now holds for all five:
+it must still be working when the load ends.
+
+- **HPA on CPU and on request rate:** Kubernetes must report the autoscaler as active (`ScalingActive`) at the end.
+- **Prophet, ours and `reactive_costs`:** the log must show a decision at least every 60 s of the 10 measured minutes. They normally
+  decide every 5 s.
+
+How well an autoscaler scaled plays no part. A rejected run is kept with its reason and repeated; three in a row stop the pilot. The
+number of rejected runs and their reasons are reported for each autoscaler, because crashing is a weakness too.
+
+**Limits:** a Kubernetes autoscaler that lost its metrics for a while and recovered is not rejected, since that can happen normally
+just after a release.
+
 ## Second round, after the pilot (agreed by the owner, 27 December 2026)
 Planned before any pilot run and done whether the pilot passes or fails. It changes the method, so its results are reported
 separately and never replace the pilot's.
@@ -289,8 +325,6 @@ Found by a few searches, not a systematic review. Check every entry before citin
 - Smart HPA, arXiv 2403.07909
 
 ## Next steps
-Done: set-up checks, load tests, peak rate, cost measurements and tuning.
-1. On the idle laptop, repeat the four tuning runs and the failed noise check, then commit the settings.
-2. Run the pilot, apply `judge.py`, draw the graphs and report the result.
-3. Build and test the second round.
-4. Settle the main study's method changes, workloads and deciding measures, then run it.
+Done: the pilot, which failed its rule ([results](RESULTS.md)). First launch passed; the costlier release failed as predicted.
+1. Write down the second round's rule, seeds and settings, then build and run it.
+2. Settle the main study's method changes, workloads and deciding measures, then run it.

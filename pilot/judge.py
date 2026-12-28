@@ -66,6 +66,7 @@ def sign_flip(diffs):
 def verdict(cut, saved, cpu, wins, n):
     if n not in (5, 10):
         return "INCOMPLETE"
+    cut, saved, cpu = cut + 1e-9, saved + 1e-9, cpu - 1e-9      # a result exactly on a limit meets it, whatever the rounding
     if cut >= MIN_CUT and saved >= MIN_SECONDS and cpu <= MAX_CPU and wins >= (5 if n == 5 else 9):
         return "PASS"
     return "ADD 5 RUNS" if n == 5 and cut >= 0.15 and saved >= MIN_SECONDS and cpu <= 1.20 else "FAIL"

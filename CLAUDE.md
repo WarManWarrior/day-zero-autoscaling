@@ -20,5 +20,6 @@ Read these before starting work:
 - Do not commit the base paper's PDF: it is the publisher's copy. Cite it by DOI.
 
 ## Status
-Load tests, cost measurements and tuning runs exist. No pilot run has been made, so there are no results. Next: repeat the failed
-noise check, then the pilot in `docs/PLAN.md`.
+The pilot is finished and failed its rule: our method passed at first launch and failed after the costlier release
+(`docs/RESULTS.md`). Never change or re-run it to improve the verdict. Next: write the second round's rule and settings, then run it
+(`docs/PLAN.md`).

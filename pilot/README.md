@@ -20,6 +20,7 @@ Runs one small app under five autoscalers, at first launch and after a costlier 
 - `load.js`, `recorder.py`, `run_one.sh`: one test run
 - `campaign.py`: every remaining stage in order, unattended
 - `judge.py`: applies the success rule
+- `summarise.py`: numbers every run in order and writes a readable page for each
 - `plot.py`: draws the graphs from the saved files (needs matplotlib)
 
 ## Set up
@@ -38,7 +39,7 @@ Install KEDA 2.20 too. Keep it and Prometheus running for every autoscaler, so a
 `campaign.py` does steps 2 to 6 unattended, commits the settings before the first pilot run, and stops if a check fails.
 Restart it with the same command and it carries on where it stopped:
 ```bash
-nohup python3 campaign.py > campaign.log 2>&1 &
+nohup python3 campaign.py >> campaign.log 2>&1 &
 ```
 By hand, the steps are:
 
@@ -52,7 +53,9 @@ By hand, the steps are:
 5. Tune on seeds 101 and 102 at first launch only, with `RUNS=tuning/<setting>`. Commit the chosen settings.
 6. Noise runs, then the pilot: `PEAK=1300 ./run_one.sh launch ours 1`, and so on for each seed and autoscaler.
 7. `python3 judge.py runs`
-8. `python3 plot.py runs runs ../docs/graphs`, then the same for `tuning prep.json` and `capacity runs/capacity.json`
+8. `python3 plot.py all`, then `python3 summarise.py`: writes the graphs, the numbered run list and a page per run to `results/`.
+   Open `results/index.html`.
+   Pilot results stay hidden there until all 50 runs are finished
 
 ## Settings chosen from a simulation
 Our autoscaler forecasts growth only when demand rose by more than 15% of its current level since the last reading, 5 s
@@ -94,7 +97,8 @@ These set up the pilot. None of them compares autoscalers.
   known.
 - **Identical runs agreed at first, then not.** Two noise runs early on 27 December differed by 0.1% or less. Two more at midday,
   with the laptop in use, brought the spread to 37.0% in p95 latency and 18.1% in CPU per request, against a 10% limit. The
-  campaign stopped. That pair is repeated once on an idle laptop; `docs/PLAN.md` has the details.
+  campaign stopped. The pair was repeated once on an idle laptop and passed: 3.9% and 2.9% over the four runs, then 6.7% and 5.4%
+  with two more after the pilot. `docs/PLAN.md` has the details.
 - Everything ran in Docker inside WSL's Ubuntu, not in Docker Desktop.
 
 ### Practice runs: tuning (27 December 2026)
@@ -104,15 +108,15 @@ relative to the ideal; settings above 1.35 are ruled out.
 
 | Autoscaler | Setting | Time short | CPU |
 | --- | --- | --- | --- |
-| `hpa_cpu` | 60% (r) | 76.5 s | 1.72 |
+| `hpa_cpu` | 60% (r) | 71.5 s | 1.60 |
 | | 70% | 134 s | 1.31 |
-| | **80%** (r) | 119 s | 1.25 |
+| | **80%** (r) | 127 s | 1.12 |
 | `hpa_rate` | 252/s | 38 s | 1.44 |
 | | **291/s** | 42.5 s | 1.23 |
 | | 330/s | 54 s | 0.99 |
-| `prophet` | 15 s ahead (r) | 129 s | 1.58 |
-| | **25 s ahead** | 116 s | 1.58 |
-| | 35 s ahead (r) | 111.5 s | 1.78 |
+| `prophet` | **15 s ahead** (r) | 126.5 s | 1.51 |
+| | 25 s ahead | 116 s | 1.58 |
+| | 35 s ahead (r) | 107 s | 1.67 |
 | `ours` | 0.65 (n) | 7 s | 1.31 |
 | | **0.75** (n) | 6.5 s | 1.24 |
 | | 0.85 | 14 s | 1.03 |
@@ -120,12 +124,12 @@ relative to the ideal; settings above 1.35 are ruled out.
 | | 0.75 (n) | 42 s | 1.20 |
 | | 0.85 | 53 s | 0.99 |
 
-Bold: chosen by the tuning rule. (r): one of its two runs fell in the disturbed period and is repeated before the pilot, so the
-choices for `hpa_cpu` and `prophet` may change. (n): at least one run fell in that period but isn't repeated; `docs/PLAN.md` says
+Bold: chosen by the tuning rule. (r): one of its two runs fell in the disturbed period and was repeated before the pilot; the
+table has the new values. The repeats changed one choice, `prophet` from 25 to 15 s. (n): at least one run fell in that period but isn't repeated; `docs/PLAN.md` says
 why. Prophet went over the CPU limit at every setting, so the rule took the one using the least CPU.
 
-## What has been checked
-No pilot run has been made. These are set-up checks on a throwaway k3s v1.35.5 cluster in a cloud container, with shortened
+## What was checked before the pilot
+The pilot's results are in [`docs/RESULTS.md`](../docs/RESULTS.md). These are set-up checks on a throwaway k3s v1.35.5 cluster in a cloud container, with shortened
 load, a 2 s start delay and made-up costs. Their numbers say nothing about which autoscaler is better.
 
 - `run_one.sh` completed for `ours` and `prophet` at a release, `prophet` and `reactive_costs` at first launch, `hpa_cpu`

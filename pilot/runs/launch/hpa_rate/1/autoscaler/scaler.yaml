@@ -1,0 +1,21 @@
+# Needs KEDA and Prometheus. KEDA creates an ordinary Kubernetes HPA from this.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata: {name: app, namespace: pilot}
+spec:
+  scaleTargetRef: {name: app}
+  minReplicaCount: 1
+  maxReplicaCount: 12
+  pollingInterval: 5
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: {stabilizationWindowSeconds: 0, policies: [{type: Pods, value: 12, periodSeconds: 5}]}
+        scaleDown: {stabilizationWindowSeconds: 60, policies: [{type: Percent, value: 100, periodSeconds: 5}]}
+  triggers:
+    - type: prometheus
+      metricType: AverageValue
+      metadata:
+        serverAddress: http://prometheus.pilot.svc.cluster.local:9090
+        query: sum(rate(haproxy_backend_sessions_total{proxy=~"r_.*"}[15s]))
+        threshold: "291"   # placeholder: tuned share (0.65, 0.75 or 0.85) x measured v1 capacity per pod

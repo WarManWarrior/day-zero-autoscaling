@@ -1,6 +1,6 @@
 """Run the whole pilot unattended, stage by stage. Safe to restart: finished runs are never repeated.
 
-usage: nohup python3 campaign.py > campaign.log 2>&1 &      (from this folder, cluster and KEDA running)
+usage: nohup python3 campaign.py >> campaign.log 2>&1 &      (from this folder, cluster and KEDA running)
 Stages: overload check, load tests, sandbox costs, interference check, Prophet history, noise, tuning,
 freeze (a git commit), pilot. It stops with a message if a check in the protocol fails.
 Set COST_PYTHON to a Python with CloudForge 36a3c8f, and COST_DOCKER_HOST if the sandbox needs another Docker engine.
@@ -24,6 +24,7 @@ PODS = {"v1": [1, 2, 4, 8], "v2": [8, 1, 2, 4, 12]}
 SEEDS, TUNING_SEEDS, SITUATIONS = [1, 2, 3, 4, 5], [101, 102], ["launch", "release"]
 MAX_P95_MS, MAX_FAILED, STEP = 250, 0.005, 1.05          # what counts as carrying a rate, and the search's precision
 MAX_EXTRA_CPU, TIE_SECONDS = 1.35, 5                     # tuning rule
+SILENT = 60                                              # longest an autoscaler may go without a decision
 STATE = Path("prep.json")
 
 
@@ -36,19 +37,43 @@ def load_state():
 
 
 def save(state):
-    STATE.write_text(json.dumps(state, indent=1))
+    text, new = json.dumps(state, indent=1), STATE.with_suffix(".tmp")
+    new.write_text(text)
+    for _ in range(30):
+        try:
+            os.replace(new, STATE)      # a crash while writing can't damage the old file
+            return
+        except OSError:                 # a Windows program, such as antivirus, has it open for a moment
+            time.sleep(1)
+    STATE.write_text(text)
 
 
-def sh(*cmd, env=None, timeout=None):
-    subprocess.run(cmd, check=True, env={**os.environ, **(env or {})}, timeout=timeout)
+def sh(*cmd, env=None):
+    subprocess.run(cmd, check=True, env={**os.environ, **(env or {})})
 
 
-def run(folder, situation, arm, seed, peak, allow_invalid=False, **env):
-    """One test run. A run that broke for reasons in the protocol is kept in discarded/ and repeated."""
+def broken(out, arm):
+    """Why this run's autoscaler can't be judged, or None. The same demand on all five: still working when the load ends. The three
+    that keep a log must also have made a decision at least every SILENT seconds of the measured time."""
+    if arm.startswith("hpa_"):
+        found = json.loads((out / "hpa.json").read_text())["items"]
+        active = [c["status"] for h in found for c in h["status"].get("conditions", []) if c["type"] == "ScalingActive"]
+        return None if active == ["True"] else f"the Kubernetes autoscaler had no working metric at the end: {active}"
+    start = float((out / "start.txt").read_text())
+    lines = [json.loads(x) for x in (out / "scaler.log").read_text().splitlines() if x.startswith("{")]
+    times = [0, *(x["time"] - start for x in lines if x.get("event") == "decision" and 0 < x["time"] - start < judge.WINDOW), judge.WINDOW]
+    gap = max(b - a for a, b in zip(times, times[1:]))
+    return None if gap <= SILENT else f"the autoscaler made no decision for {gap:.0f} s"
+
+
+def run(folder, situation, arm, seed, peak, allow_invalid=False, rest=0, **env):
+    """One test run, then `rest` seconds of quiet. A run that broke for reasons in the protocol is kept in discarded/ and repeated."""
     out = Path(folder) / situation / arm / str(seed)
     for attempt in range(3):
         if (out / "done").exists():
             return out
+        if attempt:
+            time.sleep(120)          # let a short Docker or cluster outage pass
         if out.exists():
             keep = Path("discarded") / f"{int(time.time())}-{'-'.join(out.parts)}"
             keep.parent.mkdir(exist_ok=True)
@@ -56,20 +81,24 @@ def run(folder, situation, arm, seed, peak, allow_invalid=False, **env):
             say(f"discarded {out}; kept in {keep}")
         say(f"run {out} at {peak}/s")
         try:
-            sh("./run_one.sh", situation, arm, str(seed), timeout=6000,
+            # "timeout" also stops what the script started, so a run that hangs can't leave its autoscaler or load running.
+            sh("timeout", "-k", "60", "6000", "./run_one.sh", situation, arm, str(seed),
                env={"PEAK": str(peak), "RUNS": str(folder), **{k: str(v) for k, v in env.items()}})
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        except subprocess.CalledProcessError as e:
             say(f"attempt {attempt + 1} failed: {e}")
             continue
         if situation in SITUATIONS:
             try:
+                if arm != "fixed" and (why := broken(out, arm)):
+                    (out / "INVALID").write_text(f"INVALID: {why}\n")
                 judge.score(out, {v: [[1, 1]] for v in PODS})      # raises if the recording has a gap or is INVALID
-            except SystemExit as e:
+            except (SystemExit, OSError, ValueError, KeyError) as e:      # the last three: a file is missing or incomplete
                 say(f"attempt {attempt + 1}: {e}")
                 continue
         elif (out / "INVALID").exists() and not allow_invalid:
             continue
         (out / "done").touch()
+        time.sleep(rest)
         return out
     raise SystemExit(f"STOPPED: {out} failed three times")
 
@@ -262,10 +291,9 @@ def tune(state):
     for arm, value, seed in jobs:
         pattern, file, _ = table[arm]
         edit(f"autoscalers/{arm}/{file}", pattern, value)
-        out = run(f"tuning/{arm}-{value}", "launch", arm, seed, state["peak"])
+        out = run(f"tuning/{arm}-{value}", "launch", arm, seed, state["peak"], rest=30)
         short, cpu = judge.score(out, cap)
         scores.setdefault(arm, {}).setdefault(str(value), []).append([short, cpu / ideal_cpu(out, cap)])
-        time.sleep(30)
     state["tuning"], state["chosen"] = scores, {}
     for arm, by_value in scores.items():
         tried = [(v, st.mean(x[0] for x in r), st.mean(x[1] for x in r)) for v, r in by_value.items()]
@@ -327,9 +355,8 @@ def main():
     if "frozen" not in state:
         freeze(state)
     for n, (sit, arm, seed) in enumerate(state["order"]):
-        run("runs", sit, arm, seed, state["peak"])
+        run("runs", sit, arm, seed, state["peak"], rest=120)
         say(f"PILOT {n + 1} of {len(state['order'])} done")
-        time.sleep(120)
     noise(state, [5, 6])
     say("ALL RUNS DONE. Next: python3 judge.py runs")
 

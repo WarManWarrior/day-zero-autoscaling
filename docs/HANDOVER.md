@@ -1,6 +1,6 @@
 # Handover
 
-What someone needs to take this project over. Last updated 27 December 2026 (India time).
+What someone needs to take this project over. Last updated 28 December 2026 (India time).
 
 ## In short
 Autoscalers that forecast need a service's history. A new service has none, and a release that makes requests costlier
@@ -10,21 +10,22 @@ autoscaler work well from the first minutes.
 The base paper is Ahmad et al., *Journal of Systems & Software* 225 (2025) 112390,
 [doi 10.1016/j.jss.2025.112390](https://doi.org/10.1016/j.jss.2025.112390).
 
-**State:** the pilot is built and tuned. No pilot run has been made, so nothing here shows that the method is better. The tuning
-runs only pick settings. The last check before the pilot failed while the laptop was in use, and is repeated once. Check
-`pilot/runs/` and the newest pull requests for anything later than this file.
+**State:** the pilot is finished and failed its rule. Our method clearly won at first launch (9.8 s short of capacity, against 49.8 s
+for the best competitor) and lost after the costlier release (423 s against 41.6 s), where it ran one pod too few. This was
+predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and limits. The second round comes next and hasn't started.
 
 ## Where things are
 | Path | Contents |
 | --- | --- |
 | `docs/PLAN.md` | Research question, design, the fixed success rule, next steps |
+| `docs/RESULTS.md` | The pilot's results, checks and limits |
 | `docs/BASE_PAPER.md` | The base paper's method, experiment, results and gaps |
 | `docs/FINDINGS.md` | What is known about CloudForge, including its weaknesses |
 | `pilot/README.md` | How to set up and run the pilot, and what has been checked |
 | `pilot/controllers/` | The autoscalers written for this project |
 | `pilot/campaign.py` | Runs every stage of the pilot unattended |
 | `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits, and what the method needs before it can run on it |
-| `pilot/plot.py`, `docs/graphs/` | Draws the graphs from the saved files, and the graphs drawn so far |
+| `pilot/results/` | Every run in order with a page each, and the graphs. Rebuilt by `summarise.py` and `plot.py` |
 | `prior/` | Earlier simulations. Not evidence |
 | `CLAUDE.md` | The research rules |
 
@@ -83,7 +84,8 @@ Every 5 seconds:
 At a release it loads the new version's costs and re-prices the previous reading, so a costlier release is not mistaken for
 growing traffic.
 
-`reactive_costs` is the same program without step 3. The difference between the two is the value of the forecast.
+`reactive_costs` is the same program without step 3. At the same fill target, the difference between the two would be the value
+of the forecast. The pilot tuned them to different targets (0.75 and 0.65), so its results don't separate the two effects.
 
 ### What it is compared with
 - **HPA on CPU:** the Kubernetes default approach.
@@ -133,8 +135,8 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 - On Windows, keeping the load generator off the cluster's processors works only partly. The check of
   this failed (about 10% against a 5% limit). `docs/PLAN.md` records why the pilot goes ahead.
 - The laptop must be left unused during runs. Identical runs differed by up to 37% while it was in use.
-- Pods slow each other down on one computer. Costs are measured on one pod, so the method can ask for too few. We predict
-  that this makes it fail the release half of the pilot; `docs/PLAN.md` has the arithmetic.
+- Pods slow each other down on one computer. Costs are measured on one pod, so the method can ask for too few. This
+  made it fail the release half of the pilot, as predicted; `docs/PLAN.md` has the arithmetic.
 - The pilot doesn't test falling traffic, memory or several services.
 - The forecast covers only about the first 33 s of a steady ramp. Its 15% threshold was chosen with a simulation.
 - Route costs are never corrected from live traffic. If the sandbox is wrong, so is the scaling.
@@ -156,11 +158,10 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 
 ## What comes next
 `docs/PLAN.md` has the full version of each step.
-1. Repeat four tuning runs and the failed noise check, freeze the settings, run the pilot and apply the rule.
-2. Whatever the result, a separately reported second round: costs measured with several pods running together, and a check
-   against live CPU.
-3. Extend the method to several services and to memory. The [test shop](../shop/README.md) is ready for this, but
+1. A separately reported second round: costs measured with several pods running together, and a check against live CPU. Its rule,
+   seeds and settings are written down first.
+2. Extend the method to several services and to memory. The [test shop](../shop/README.md) is ready for this, but
    `day_zero.py` can't run it yet.
-4. The main study: the base paper's 600 users, a replayed real traffic trace, falling traffic, an Ursa-style competitor and
+3. The main study: the base paper's 600 users, a replayed real traffic trace, falling traffic, an Ursa-style competitor and
    Smart HPA, with at least 10 runs per case. Its deciding measures are fixed in writing first. Claiming to beat ProSmart HPA
    needs several services, a recreated sharing step and the base paper's own CPU measures.

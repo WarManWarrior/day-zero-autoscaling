@@ -46,6 +46,8 @@ def test_rejects_a_run_marked_invalid(tmp_path):
     (0.30, 10, 1.10, 4, 5, "ADD 5 RUNS"),
     (0.15, 10, 1.20, 3, 5, "ADD 5 RUNS"),
     (0.14, 10, 1.00, 5, 5, "FAIL"),
+    (1 - 23.8 / 34, 10.2, 1.10, 5, 5, "PASS"),                # exactly 30%, which the computer rounds to just below
+    (0.61, 16.4 - 6.4, 1.10, 5, 5, "PASS"),                  # exactly 10 s, likewise
     (0.30, 10, 1.10, 9, 10, "PASS"),
     (0.30, 10, 1.10, 8, 10, "FAIL"),
 ])

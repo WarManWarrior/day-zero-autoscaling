@@ -7,9 +7,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 sit=$1 arm=$2 seed=$3 out=${RUNS:-runs}/$1/$2/$3 dir=autoscalers/$2
+exec 9>/tmp/pilot-run.lock; flock -w 1800 9 || { echo "another run is still going" >&2; exit 1; }   # held until this run ends
 [ -e "$out" ] && { echo "$out exists; never overwrite a run" >&2; exit 1; }
 mkdir -p "$out"; chmod 777 "$out"
 export OUT="$PWD/$out" SITUATION="$sit"
+docker rm -f pilot-scaler pilot-k6 >/dev/null 2>&1 || true   # left over if an earlier run was killed
 kubectl delete namespace pilot --ignore-not-found --wait
 kubectl apply -f k8s/app.yaml -f k8s/haproxy.yaml -f k8s/prometheus.yaml
 for d in app haproxy prometheus; do kubectl -n pilot rollout status deploy/$d --timeout=180s; done
@@ -23,8 +25,8 @@ kubectl -n pilot rollout status deploy/app --timeout=180s
 sleep "${IDLE:-60}"                       # idle minute: metrics settle, still no traffic history
 cpu() { kubectl get --raw /api/v1/nodes/k3d-pilot-server-0/proxy/metrics/cadvisor | grep '^container_cpu_usage_seconds_total.*container="app".*namespace="pilot"' || true; }
 [ "$arm" != fixed ] || cpu > "$out/cpu-before.txt"
-python3 recorder.py "$out/pods.csv" & rec=$!
-docker run --rm --network k3d-pilot --cpuset-cpus "${LOAD_CPUS:-10-13}" -v "$PWD/load.js:/load.js:ro" -v "$PWD/$out:/out" \
+python3 recorder.py "$out/pods.csv" 9>&- & rec=$!
+docker run --rm --name pilot-k6 --network k3d-pilot --cpuset-cpus "${LOAD_CPUS:-10-13}" -v "$PWD/load.js:/load.js:ro" -v "$PWD/$out:/out" \
   grafana/k6:2.4.0 run --quiet --no-usage-report -e SITUATION="$sit" -e SEED="$seed" -e PEAK="$PEAK" \
   -e URL=http://k3d-pilot-server-0:30080 -e OUT=/out /load.js > "$out/k6.log" 2>&1 & k6=$!
 until grep -q START "$out/k6.log" || ! kill -0 $k6 2>/dev/null; do sleep 0.2; done
@@ -35,6 +37,7 @@ if [ "$sit" = release ]; then
   kubectl -n pilot patch deploy app -p '{"spec":{"template":{"metadata":{"labels":{"version":"v2"}},"spec":{"containers":[{"name":"app","image":"pilot-app:v2"}]}}}}'
 fi
 wait $k6 || echo "INVALID: k6 reported a failure or dropped requests" | tee "$out/INVALID"
+kubectl -n pilot get hpa -o json > "$out/hpa.json"        # campaign.py rejects the run if its autoscaler had stopped working
 kubectl -n pilot get events -o json > "$out/events.json"
 kubectl -n pilot get pods -o json > "$out/pods-final.json"
 # Queue, latency and errors over time, to check that they rise in the seconds judged short of capacity.
