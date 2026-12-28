@@ -1,30 +1,39 @@
 """Turn the raw run folders into numbered, readable results. Reads the raw data and never changes it. Standard library only.
 
 usage: python3 summarise.py        (from this folder; writes results/, and rebuilds results/runs/ each time)
+       python3 summarise.py --second   the same for the second round: reads round2/, writes round2/results/
 results/index.html         open this in a browser: every run in order, with its chart and main numbers
 results/README.md          every run in the order it was made, with its main numbers and a link to its page
 results/runs.csv           the same table for a spreadsheet
 results/runs/NNN-name.md   one page per run: what was tested, the outcome, and a chart; NNN is the order of starting
 results/graphs/            comparison graphs, drawn by "plot.py all"; run that first, because index.html shows what is there
-Seconds short and CPU come from judge.py, so they match the verdict. Results of pilot runs stay hidden until all
-50 are finished, so that nobody can act on half of the pilot.
+Seconds short and CPU come from judge.py, so they match the verdict. Results of compared runs stay hidden until all
+of them are finished (50 in the pilot, 75 in the second round), so that nobody can act on half of a comparison.
 """
 import csv
 import html
 import json
+import os
 import shutil
+import sys
 import time
 from pathlib import Path
 
 import campaign
 import judge
+import round2
 
 OUT = Path("results")
+ROUND, TOTAL = "Pilot", 50                               # main() changes both for the second round
 KIND = {"overload": "Overload check", "capacity": "Load test", "interference": "Interference check", "history": "Prophet's history",
         "noise": "Noise check", "noise-failed": "Noise check (failed, kept)", "tuning": "Tuning",
-        "tuning-disturbed": "Tuning (laptop in use, set aside)", "smoke": "Trial run", "runs": "PILOT", "discarded": "Discarded"}
+        "tuning-disturbed": "Tuning (laptop in use, set aside)", "smoke": "Trial run", "runs": "PILOT", "discarded": "Discarded",
+        "cost-runs": "Costs with several pods", "history-run": "Prophet's history"}
 NAME = {"hpa_cpu": "HPA on CPU", "hpa_rate": "HPA on request rate", "prophet": "Prophet", "ours": "Ours",
-        "reactive_costs": "Ours without the forecast", "fixed": "Fixed pods", "record_history": "Recording for Prophet"}
+        "reactive_costs": "Ours without the forecast", "fixed": "Fixed pods", "record_history": "Recording for Prophet",
+        "ours2": "Ours: new costs and live check", "ours2_costs": "Ours: new costs only", "ours2_old_costs": "Ours: pilot's costs, tuned again",
+        "ours2_old_costs_check": "Ours: pilot's costs and live check", "ours2_no_forecast": "Ours without the forecast",
+        "hpa_rate_reset": "HPA on request rate, reset for v2"}
 TEST = {"launch": "First launch", "release": "Release of v2", "flat": "Steady load", "history": "Past traffic"}
 
 
@@ -124,6 +133,10 @@ def show(r, key, form, hidden):
 
 
 def main():
+    if sys.argv[1:] == ["--second"]:
+        global ROUND, TOTAL
+        os.chdir(round2.ROOT)
+        ROUND, TOTAL, KIND["runs"] = "Second round", round2.COMPARED, "SECOND ROUND"
     state = campaign.load_state()
     cap = campaign.judge_capacity(state)
     runs = sorted((read(p.parent) for p in Path(".").rglob("start.txt") if p.parts[0] in KIND and p.read_text().strip()), key=lambda r: r["start"])
@@ -132,7 +145,7 @@ def main():
     (OUT / "runs").mkdir(parents=True)
     index, table, cards, charts = [], [], [], 0
     for i, r in enumerate(runs, 1):
-        hidden = r["kind"] == "runs" and done < 50
+        hidden = r["kind"] == "runs" and done < TOTAL
         name = f"{i:03d}-{r['kind']}-{r['test']}-{r['autoscaler']}{'-' + r['setting'] if r['setting'] else ''}-seed{r['seed']}"
         if r["finished"] and not hidden:
             measure(r, cap)
@@ -151,7 +164,7 @@ def main():
         page = [f"# Run {i:03d}: {title(r)}", "", f"**{KIND[r['kind']]}** · {TEST.get(r['test'], r['test'])} · seed {r['seed']} · peak "
                 f"{r['peak']} requests/s · started {when} India time · {note}", ""]
         if hidden:
-            page += ["The result is hidden until all 50 pilot runs are finished."]
+            page += [f"The result is hidden until all {TOTAL} {ROUND.lower()} runs are finished."]
         else:
             if "short" in r:
                 page += [f"**The app was short of capacity for {r['short']} of {judge.WINDOW} seconds.**", ""]
@@ -173,29 +186,29 @@ def main():
     head = ["No.", "Started (IST)", "Purpose", "Test", "What was tested", "Seed", "Peak load", "Short of capacity", "CPU set aside", "p95 latency", "Failed", "Status"]
     graphs = [("What each number of pods can carry", "capacity"), ("The noise and interference checks", "checks"),
               ("Tuning: every setting tried (practice, not results)", "tuning-practice")]
-    if done >= 50:
-        graphs += [("Pilot: time short and CPU used", "summary"), ("Pilot: response times and failures", "supporting"),
-                   ("Pilot: every first launch over time", "over-time-launch"), ("Pilot: every release over time", "over-time-release")]
+    if done >= TOTAL:
+        graphs += [(f"{ROUND}: time short and CPU used", "summary"), (f"{ROUND}: response times and failures", "supporting"),
+                   (f"{ROUND}: every first launch over time", "over-time-launch"), (f"{ROUND}: every release over time", "over-time-release")]
     graphs = [(text, file) for text, file in graphs if (OUT / "graphs" / f"{file}.png").exists()]      # only what plot.py has drawn
     (OUT / "README.md").write_text("\n".join([
         "# Results of every run, in order", "", "Built from the raw data by `summarise.py`. Open a number to see that run's page and chart.", "",
-        f"- **Pilot progress:** {done} of 50 runs finished." + ("" if done >= 50 else " Pilot results stay hidden until all 50 are finished."),
-        "- **Only rows marked PILOT are evidence for the comparison.** Tuning chose the settings; the other runs checked the set-up.",
+        f"- **{ROUND} progress:** {done} of {TOTAL} runs finished." + ("" if done >= TOTAL else f" {ROUND} results stay hidden until all {TOTAL} are finished."),
+        f"- **Only rows marked {KIND['runs']} are evidence for the comparison.** Tuning chose the settings; the other runs checked the set-up.",
         "- **Short of capacity:** seconds, out of 600, when the ready pods could not carry the load. Lower is better.",
         "- **CPU set aside:** core-seconds reserved for pods. Lower is cheaper.",
         "- **p95 latency:** 95% of requests were answered faster than this. **-** means the measure doesn't apply to that run.",
-        "- The overall verdict comes from `python3 judge.py runs`. For a spreadsheet, open `runs.csv`.", "",
+        f"- The overall verdict comes from `python3 {'judge.py runs' if TOTAL == 50 else 'round2.py judge'}`. For a spreadsheet, open `runs.csv`.", "",
         "## Comparison graphs", *(f"- [{text}](graphs/{file}.png)" for text, file in graphs), "", "## Every run", "",
         "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), *index]) + "\n", encoding="utf-8")
     pictures = "".join(f'<section><h2>{html.escape(text)}</h2><img loading="lazy" alt="" src="graphs/{file}.png"></section>' for text, file in graphs)
     (OUT / "index.html").write_text(f'''<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>Results of every run</title>
 <style>body{{font:15px sans-serif;max-width:800px;margin:2em auto;padding:0 1em;color:#222}}section{{border-top:1px solid #ccc;padding:.5em 0}}h2{{font-size:1.1em}}img{{width:100%}}</style>
-<h1>Results of every run, in order</h1><p>Pilot progress: {done} of 50 runs finished.{"" if done >= 50 else " Pilot results stay hidden until all 50 are finished."}
-Only runs marked PILOT are evidence for the comparison. The same numbers are in README.md and runs.csv.</p>{pictures}{"".join(cards)}</html>''', encoding="utf-8")
+<h1>Results of every run, in order</h1><p>{ROUND} progress: {done} of {TOTAL} runs finished.{"" if done >= TOTAL else f" {ROUND} results stay hidden until all {TOTAL} are finished."}
+Only runs marked {KIND["runs"]} are evidence for the comparison. The same numbers are in README.md and runs.csv.</p>{pictures}{"".join(cards)}</html>''', encoding="utf-8")
     with (OUT / "runs.csv").open("w", newline="", encoding="utf-8") as f:
         csv.writer(f).writerows([["no", "started_ist", "purpose", "test", "autoscaler", "setting", "fixed_pods", "version", "seed", "peak_per_s", "seconds_short",
                                   "cpu_core_seconds", "p95_ms", "median_ms", "failed_percent", "requests", "status", "raw_data"], *table])
-    print(f"{len(runs)} runs written to {OUT}/, {charts} with charts; pilot {done} of 50")
+    print(f"{len(runs)} runs written to {OUT}/, {charts} with charts; {ROUND.lower()} {done} of {TOTAL}")
 
 
 if __name__ == "__main__":

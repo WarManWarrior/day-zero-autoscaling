@@ -19,6 +19,7 @@ Runs one small app under five autoscalers, at first launch and after a costlier 
 - `autoscalers/`: one folder each. `start.sh` runs before the load, `release.sh` at the release, `stop.sh` at the end
 - `load.js`, `recorder.py`, `run_one.sh`: one test run
 - `campaign.py`: every remaining stage in order, unattended
+- `round2.py`: the same for the second round
 - `judge.py`: applies the success rule
 - `summarise.py`: numbers every run in order and writes a readable page for each
 - `plot.py`: draws the graphs from the saved files (needs matplotlib)
@@ -56,6 +57,17 @@ By hand, the steps are:
 8. `python3 plot.py all`, then `python3 summarise.py`: writes the graphs, the numbered run list and a page per run to `results/`.
    Open `results/index.html`.
    Pilot results stay hidden there until all 50 runs are finished
+
+## Second round
+`docs/SECOND_ROUND.md` has the design. Rebuild `pilot-controllers` first, and use the app images the pilot used. Then:
+```bash
+mkdir -p round2 && nohup python3 round2.py >> round2/log.txt 2>&1 &
+python3 round2.py judge             # when all 75 runs are done
+python3 plot.py all --second && python3 summarise.py --second
+```
+It never changes the pilot's data. It does change the tuned values of `hpa_cpu`, `hpa_rate` and `prophet` in `autoscalers/`; the pilot's
+are in commit `b3131a6` and in each run's own folder. The versions of our method are the `ours2` folders, and `hpa_rate_reset` is
+the request-rate HPA whose target is reset for v2.
 
 ## Settings chosen from a simulation
 Our autoscaler forecasts growth only when demand rose by more than 15% of its current level since the last reading, 5 s

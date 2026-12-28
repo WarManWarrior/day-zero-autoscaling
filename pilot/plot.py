@@ -4,6 +4,7 @@ usage: python plot.py all [OUT_DIR]               from this folder: every graph 
        python plot.py runs RUNS_DIR OUT_DIR       every run over time, then time short, CPU, latency and failures
        python plot.py tuning prep.json OUT_DIR    the tuning runs, labelled as practice
        python plot.py capacity RUNS_DIR/capacity.json OUT_DIR
+Add --second for the second round: "all" then reads round2/ and writes round2/results/graphs.
 Add --note "text" to print a warning on every graph, for example for made-up data.
 
 What counts as short of capacity comes from judge.py. Each run's shaded seconds are checked against judge.score.
@@ -11,6 +12,7 @@ What counts as short of capacity comes from judge.py. Each run's shaded seconds 
 import argparse
 import csv
 import json
+import os
 import statistics as st
 from pathlib import Path
 
@@ -20,10 +22,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 import judge
+import round2
 
 NAMES = {"ours": "Ours", "reactive_costs": "Ours, no forecast", "hpa_rate": "Kubernetes, request rate",
          "hpa_cpu": "Kubernetes, CPU", "prophet": "Prophet"}
 UNITS = {"ours": "{}", "reactive_costs": "{}", "hpa_rate": "{}/s", "hpa_cpu": "{}%", "prophet": "{} s ahead"}
+ROUND2 = {"ours2": "Ours", "ours2_costs": "Ours, new costs only", "ours2_old_costs": "Ours, pilot's costs",
+          "ours2_no_forecast": "Ours, no forecast", "ours2_old_costs_check": "Ours, pilot's costs, live check",
+          "hpa_rate": "Kubernetes, request rate", "hpa_rate_reset": "Kubernetes, rate, reset for v2",
+          "hpa_cpu": "Kubernetes, CPU", "prophet": "Prophet"}
+OURS, SECOND = judge.OURS, False                         # main() changes both for the second round
 SITUATIONS = {"launch": "First launch", "release": "Costlier release"}
 INK, SOFT, GRID, OTHER = "#191919", "#666666", "#e6e6e6", "#8c8c8c"
 BLUE, ORANGE, SHORT = "#257de0", "#f47230", "#f6b7b7"
@@ -36,7 +44,14 @@ plt.rcParams.update({
 
 
 def colour(arm):
-    return BLUE if arm == "ours" else OTHER
+    return BLUE if arm == OURS else OTHER
+
+
+def names(situation):
+    """The autoscalers compared in this situation."""
+    if not SECOND:
+        return NAMES
+    return {a: ROUND2[a] for a in ROUND2 if a in (*round2.OWN[situation], *round2.RIVALS[situation])}
 
 
 def save(fig, out, name, title, note):
@@ -79,11 +94,11 @@ def seeds_of(folder):
 
 
 def over_time(root, situation, capacity, out, note):
-    seeds, ticks = seeds_of(root / situation / "ours"), range(judge.WINDOW)
-    fig, axes = plt.subplots(len(NAMES) + 1, len(seeds), figsize=(2.6 * len(seeds) + 1, 11), sharex=True, sharey="row",
+    seeds, ticks, arms = seeds_of(root / situation / OURS), range(judge.WINDOW), names(situation)
+    fig, axes = plt.subplots(len(arms) + 1, len(seeds), figsize=(2.6 * len(seeds) + 1, 1.7 * len(arms) + 2.5), sharex=True, sharey="row",
                              squeeze=False, layout="constrained")
     for col, seed in enumerate(seeds):
-        for row, arm in enumerate(NAMES, 1):
+        for row, arm in enumerate(arms, 1):
             rate, need, ready, short = zip(*timeline(root / situation / arm / seed, capacity))
             ax = axes[row][col]
             ax.fill_between(ticks, 0, 1, where=short, step="post", color=SHORT, linewidth=0, transform=ax.get_xaxis_transform())
@@ -97,7 +112,7 @@ def over_time(root, situation, capacity, out, note):
         axes[0][col].set_title(f"Seed {seed}", fontweight="bold")
         axes[-1][col].set_xlabel("Seconds after " + ("launch" if situation == "launch" else "the release"))
         axes[-1][col].set_xticks([0, 200, 400, 600])
-    for row, label in enumerate(["Traffic\n(requests/s)"] + [n.replace(", ", ",\n") + "\n(pods)" for n in NAMES.values()]):
+    for row, label in enumerate(["Traffic\n(requests/s)"] + [n.replace(", ", ",\n") + "\n(pods)" for n in arms.values()]):
         axes[row][0].set_ylabel(label, color=INK)
     fig.legend(handles=[plt.Line2D([], [], color=BLUE, linewidth=2, label="Pods ready"),
                         plt.Line2D([], [], color=INK, linewidth=1.2, label="Pods needed"),
@@ -112,15 +127,15 @@ def fit_from_zero(axes, rows):
         ax_row[0].set_xlim(0, 1.12 * max(values) or 1)
 
 
-def dots(ax, values, unit, limit=None):
+def dots(ax, arms, values, unit, limit=None):
     """One row per autoscaler: a dot per run and a tick at the mean."""
-    for y, arm in enumerate(reversed(NAMES)):
+    for y, arm in enumerate(reversed(arms)):
         ax.scatter(values[arm], [y] * len(values[arm]), s=42, color=colour(arm), alpha=0.75, edgecolors="white", linewidths=1, zorder=3)
         mean = st.mean(values[arm])
         ax.plot([mean, mean], [y - 0.28, y + 0.28], color=INK, linewidth=2, zorder=4)
         ax.annotate(f"{mean:{unit}}", (mean, y + 0.3), ha="center", va="bottom", fontsize=8)
-    ax.set_yticks(range(len(NAMES)), reversed(NAMES.values()), color=INK)
-    ax.set_ylim(-0.5, len(NAMES) - 0.2)
+    ax.set_yticks(range(len(arms)), reversed(arms.values()), color=INK)
+    ax.set_ylim(-0.5, len(arms) - 0.2)
     ax.grid(axis="y", visible=False)
     if limit is not None:
         ax.axvline(limit, color=SOFT, linewidth=1.5, linestyle=(0, (4, 3)), zorder=2)
@@ -129,18 +144,19 @@ def dots(ax, values, unit, limit=None):
 
 def summary(root, situations, capacity, out, note):
     fig, axes = plt.subplots(2, len(situations), figsize=(5.4 * len(situations), 6.4), squeeze=False, layout="constrained",
-                             sharey=True, sharex="row")
+                             sharey=not SECOND, sharex="row")
     shown = [[], []]
     for col, sit in enumerate(situations):
-        scores = {a: [judge.score(root / sit / a / s, capacity) for s in seeds_of(root / sit / "ours")] for a in NAMES}
+        arms = names(sit)
+        scores = {a: [judge.score(root / sit / a / s, capacity) for s in seeds_of(root / sit / OURS)] for a in arms}
         short, cores = ({a: [r[i] for r in v] for a, v in scores.items()} for i in (0, 1))
-        best = min(judge.COUNTED, key=lambda a: st.mean(short[a]))
+        best = min(round2.RIVALS[sit] if SECOND else judge.COUNTED, key=lambda a: st.mean(short[a]))
         rival = st.mean(short[best])
         limits = max(0, min((1 - judge.MIN_CUT) * rival, rival - judge.MIN_SECONDS)), judge.MAX_CPU * st.mean(cores[best])
         for row, values in enumerate((short, cores)):
-            dots(axes[row][col], values, ",.0f", limits[row])
+            dots(axes[row][col], arms, values, ",.0f", limits[row])
             shown[row] += [limits[row], *(x for v in values.values() for x in v)]
-        axes[0][col].set_title(f"{SITUATIONS[sit]}\nBest competitor: {NAMES[best]}", fontweight="bold")
+        axes[0][col].set_title(f"{SITUATIONS[sit]}\nBest competitor: {arms[best]}", fontweight="bold")
         axes[0][col].set_xlabel(f"Seconds short of capacity, of {judge.WINDOW}")
         axes[1][col].set_xlabel("CPU allocated (core-seconds)")
     fit_from_zero(axes, shown)
@@ -154,15 +170,16 @@ def supporting(root, situations, out, note):
                 ("http_req_duration", "p(99)", 1, "99th percentile response time (ms)", ",.0f"),
                 ("http_req_failed", "rate", 100, "Failed requests (%)", ".1f")]
     fig, axes = plt.subplots(3, len(situations), figsize=(5.4 * len(situations), 9.4), squeeze=False, layout="constrained",
-                             sharey=True, sharex="row")
+                             sharey=not SECOND, sharex="row")
     shown = [[], [], []]
     for col, sit in enumerate(situations):
+        arms = names(sit)
         k6 = {a: [json.loads((root / sit / a / s / "k6-summary.json").read_text())["metrics"]
-                  for s in seeds_of(root / sit / "ours")] for a in NAMES}
+                  for s in seeds_of(root / sit / OURS)] for a in arms}
         for row, (metric, stat, scale, label, unit) in enumerate(measures):
             key = metric + "{phase:measured}"
             values = {a: [m[key]["values"][stat] * scale for m in v] for a, v in k6.items()}
-            dots(axes[row][col], values, unit)
+            dots(axes[row][col], arms, values, unit)
             shown[row] += [x for v in values.values() for x in v]
             axes[row][col].set_xlabel(label)
         axes[0][col].set_title(SITUATIONS[sit], fontweight="bold")
@@ -172,14 +189,15 @@ def supporting(root, situations, out, note):
 
 def tuning(prep, out, note):
     state = json.loads(prep.read_text())
-    fig, axes = plt.subplots(1, len(NAMES), figsize=(15, 4), sharex=True, sharey=True, layout="constrained")
-    for ax, (arm, name) in zip(axes, NAMES.items()):
+    arms = {a: n for a, n in (ROUND2 if SECOND else NAMES).items() if a in state["tuning"]}
+    fig, axes = plt.subplots(1, len(arms), figsize=(3 * len(arms), 4), sharex=True, sharey=True, layout="constrained")
+    for ax, (arm, name) in zip(axes, arms.items()):
         for value, runs in state["tuning"][arm].items():
-            short, cpu = zip(*runs)
+            short, cpu = zip(*(runs.values() if SECOND else runs))       # the second round has one of each situation
             chosen = float(value) == float(state["chosen"][arm])
             ax.scatter(cpu, short, s=22, color=OTHER, alpha=0.6, linewidths=0, zorder=2)
             ax.scatter(st.mean(cpu), st.mean(short), s=70, color=BLUE if chosen else OTHER, edgecolors="white", linewidths=1.5, zorder=3)
-            ax.annotate(UNITS[arm].format(value) + (" chosen" if chosen else ""), (st.mean(cpu), st.mean(short)), va="center",
+            ax.annotate(("{}" if SECOND else UNITS[arm]).format(value) + (" chosen" if chosen else ""), (st.mean(cpu), st.mean(short)), va="center",
                         xytext=(0, -14 if chosen else 13), textcoords="offset points", ha="center", fontsize=8,
                         fontweight="bold" if chosen else "normal")
         ax.axvline(1.35, color=SOFT, linewidth=1.5, linestyle=(0, (4, 3)), zorder=1)
@@ -189,7 +207,7 @@ def tuning(prep, out, note):
     axes[0].set_ylabel("Seconds short of capacity")
     axes[0].set_ylim(bottom=-12)
     axes[0].annotate("CPU limit 1.35 ", (1.35, 1), xycoords=("data", "axes fraction"), ha="right", va="top", fontsize=8, color=SOFT)
-    save(fig, out, "tuning-practice", "Practice runs used to pick settings: first launch only, two runs each. Not results", note)
+    save(fig, out, "tuning-practice", "Practice runs used to pick settings: " + ("one first launch and one release each" if SECOND else "first launch only, two runs each") + ". Not results", note)
 
 
 def checks(prep, out, note):
@@ -244,7 +262,13 @@ def main():
     p.add_argument("source", type=Path, nargs="?", default=Path("results/graphs"))
     p.add_argument("out", type=Path, nargs="?")
     p.add_argument("--note", default="")
+    p.add_argument("--second", action="store_true")
     a = p.parse_args()
+    if a.second:
+        global OURS, SECOND
+        OURS, SECOND = round2.OURS, True
+        if a.what == "all":
+            os.chdir(round2.ROOT)
     if a.what == "all":
         prep, state = Path("prep.json"), json.loads(Path("prep.json").read_text())
         capacity_graph({v: sorted([int(n), rate] for n, rate in c.items()) for v, c in state["capacity"].items()}, a.source, a.note)
@@ -252,7 +276,7 @@ def main():
         if "chosen" in state:
             tuning(prep, a.source, a.note)
         # As in summarise.py: no pilot graph until every run is in.
-        if len(list(Path("runs").glob("*/*/*/done"))) >= 50:
+        if len(list(Path("runs").glob("*/*/*/done"))) >= (round2.COMPARED if SECOND else 50):
             all_runs(Path("runs"), a.source, a.note)
     elif a.out is None:
         p.error("OUT_DIR is missing")

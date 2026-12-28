@@ -12,7 +12,7 @@ The base paper is Ahmad et al., *Journal of Systems & Software* 225 (2025) 11239
 
 **State:** the pilot is finished and failed its rule. Our method clearly won at first launch (9.8 s short of capacity, against 49.8 s
 for the best competitor) and lost after the costlier release (423 s against 41.6 s), where it ran one pod too few. This was
-predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and limits. The second round comes next and hasn't started.
+predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and limits. The second round's design and code are ready, and nothing has been run.
 
 ## Where things are
 | Path | Contents |
@@ -24,6 +24,7 @@ predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and lim
 | `pilot/README.md` | How to set up and run the pilot, and what has been checked |
 | `pilot/controllers/` | The autoscalers written for this project |
 | `pilot/campaign.py` | Runs every stage of the pilot unattended |
+| `docs/SECOND_ROUND.md`, `pilot/round2.py` | The second round: its design and rule, and the program that runs it. Its data goes in `pilot/round2/` |
 | `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits, and what the method needs before it can run on it |
 | `pilot/results/` | Every run in order with a page each, and the graphs. Rebuilt by `summarise.py` and `plot.py` |
 | `prior/` | Earlier simulations. Not evidence |
@@ -83,6 +84,9 @@ Every 5 seconds:
 
 At a release it loads the new version's costs and re-prices the previous reading, so a costlier release is not mistaken for
 growing traffic.
+
+Two additions for the second round are off unless asked for, and the pilot didn't have them: costs that rise with the number of pods
+(`cpu_factor` in the costs file), and `--live-check`, which raises the costs when live CPU shows they are too low.
 
 `reactive_costs` is the same program without step 3. At the same fill target, the difference between the two would be the value
 of the forecast. The pilot tuned them to different targets (0.75 and 0.65), so its results don't separate the two effects.
@@ -159,7 +163,7 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 ## What comes next
 `docs/PLAN.md` has the full version of each step.
 1. A separately reported second round: costs measured with several pods running together, and a check against live CPU. Its rule,
-   seeds and settings are written down first.
+   seeds and settings are in `docs/SECOND_ROUND.md`, and `pilot/round2.py` runs it.
 2. Extend the method to several services and to memory. The [test shop](../shop/README.md) is ready for this, but
    `day_zero.py` can't run it yet.
 3. The main study: the base paper's 600 users, a replayed real traffic trace, falling traffic, an Ursa-style competitor and

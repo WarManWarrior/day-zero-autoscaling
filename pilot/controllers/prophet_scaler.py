@@ -14,16 +14,10 @@ import time
 from datetime import datetime, timedelta
 
 import pandas as pd
-from day_zero import ReplicaLimits  # the same pod limits as our method
+from day_zero import ReplicaLimits, cores  # the same pod limits as our method
 
 NAMESPACE, DEPLOYMENT, SELECTOR = "pilot", "app", "app=app"
 POD_CORES, TARGET, INTERVAL, MIN_READINGS = 0.5, 0.70, 5.0, 4
-UNITS = {"n": 1e-9, "u": 1e-6, "m": 1e-3}
-
-
-def cores(quantity):
-    """Kubernetes CPU quantity to cores: '250m', '1234567n' or '2'."""
-    return float(quantity[:-1]) * UNITS[quantity[-1]] if quantity[-1] in UNITS else float(quantity)
 
 
 def read_cpu(metrics_api):
@@ -51,8 +45,8 @@ def forecast(readings, ahead):
 
 
 class ProphetPolicy:
-    def __init__(self, horizon, history=(), limits=None):
-        self.horizon, self.limits = horizon, limits or ReplicaLimits()
+    def __init__(self, horizon, history=(), limits=None, target=TARGET):
+        self.target, self.horizon, self.limits = target, horizon, limits or ReplicaLimits()
         # History ends just before the first live reading.
         end = history[-1][0] + 15 if history else 0
         self.readings, self.expected = [(t - end, y) for t, y in history], None
@@ -65,9 +59,9 @@ class ProphetPolicy:
     def decide(self, now, current):
         # The HPA rule, measured pods x (average use / target), comes to total use / target.
         # Multiplying by the current count instead would grow it again on every stale reading.
-        pods = self.readings[-1][1] / (POD_CORES * TARGET)
+        pods = self.readings[-1][1] / (POD_CORES * self.target)
         if self.expected is not None:
-            pods = max(pods, self.expected / (POD_CORES * TARGET))
+            pods = max(pods, self.expected / (POD_CORES * self.target))
         return self.limits.settle(now, pods, current)
 
 
@@ -78,6 +72,7 @@ def log(**what):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--horizon", type=float, default=25)
+    ap.add_argument("--target", type=float, default=TARGET, help="share of a pod's CPU to use")
     ap.add_argument("--history")
     ap.add_argument("--record")
     a = ap.parse_args()
@@ -92,7 +87,7 @@ def main():
     out = open(a.record, "w", newline="") if a.record else None
     if out:
         csv.writer(out).writerow(["second", "cores"])
-    policy, start, seen = ProphetPolicy(a.horizon, history), time.monotonic(), None
+    policy, start, seen = ProphetPolicy(a.horizon, history, target=a.target), time.monotonic(), None
     due = start
     while True:
         try:
