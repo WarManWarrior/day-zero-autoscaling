@@ -56,14 +56,16 @@ users follows the Azure pattern. What they do is `shop/load.js`'s mix of 11 acti
 - In the pilot, load tests gave what a pod carries. Here it is worked out from the measured costs: a pod's CPU limit divided by the average CPU per request.
 - `shop/measure.py` measures the costs on the study's machine, one request at a time, before the runs. Start-up times come from restarting one service at a time.
 - **Costs are then corrected for load**, because a request costs more in a full pod than alone. For the four services that need the most scaling (storefront,
-  photos, reports, recommendations), one pod is loaded with more and more steady users while the others have plenty of pods. We take the step where
-  the pod is busiest, up to 97% busy and with under 1% of its requests failed. If no such step reaches 80% busy, we take the busiest one with under 1% failed. The service's
-  costs are multiplied by the CPU used per answered request there over the cost measured alone. The other eight never fill a pod and get
-  their correction from one steady run. Ours, ours without the forecast and HPA on request rate all use the same corrected costs.
-- **Why this was added:** in its first trial, HPA on request rate was given 109 requests/s as the storefront's target. A full storefront pod only carried about 102,
-  so it could never add a second one, and service was poor for 435 of 600 s. That was a fault in our set-up, not a result. Two earlier attempts at the
-  correction were dropped: one overloaded the pod, the other left it too idle. The rule above was fixed after the trials of the fixed pods, HPA on CPU and Prophet, and before
-  ours had run with 600 users. The arms whose costs changed get a new trial.
+  photos, reports, recommendations), one pod is loaded with more and more steady users while the others have plenty of pods. What a pod carries is the
+  highest rate of requests it answered in any step. Its costs are multiplied so that this rate uses exactly the pod's CPU. The other
+  eight never fill a pod and get their correction from one steady run. Ours, ours without the forecast and HPA on request rate all use the
+  same corrected costs, so all three aim for a share of what a pod really carries, as in the pilot. The sweep is in `shop/study/trials/costs/`.
+- **Why this was added:** in its first trial, HPA on request rate was given 109 requests/s as the storefront's target, from costs measured alone. That is about all
+  that a full storefront pod carried, so it could never add a second one, and service was poor for 435 of 600 s. That was a fault in our set-up, not a result.
+- **How the correction was settled:** three earlier versions were dropped. One overloaded the pod, one left it too idle, and one took the CPU per request of a pod that had
+  already slowed down and gave no answer for reports. The last version was fixed after the sweep, after the trials of fixed pods, HPA on CPU and Prophet, and before any autoscaler
+  ran on corrected costs. Ours had not run with 600 users at all. The arms whose costs changed get a new trial, and nothing changes after it.
+- The storefront falls off sharply: one pod answered 109 requests/s at 78% busy and only 82 with 30 more users.
 - Requested CPU and memory are set low so that all pods fit on one machine. The limits, which hold a pod to its CPU, stay as they are.
 
 **Runs:** five autoscalers x five patterns = 25, each from a fresh copy of the shop, in an order drawn and committed before the first. About 15
