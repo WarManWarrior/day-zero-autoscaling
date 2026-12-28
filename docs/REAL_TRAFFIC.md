@@ -63,6 +63,8 @@ working, never because of its result.
 
 **Go or no-go, before the judged runs:** the shop with a fixed, generous number of pods must be poor for at most 60 of 600 s, and every autoscaler
 must complete a trial. Otherwise the small app is used instead.
+The fixed trial on the laptop was poor for 20 s. Its record ended 13 s early, because the load generator stops once a pattern has no users left.
+That was fixed before any autoscaler's trial.
 
 ### Scoring
 The pilot counted seconds with too few pods, from load tests of its one service. Twelve services that share one machine have no such simple

@@ -222,6 +222,8 @@ def one_run(out, arm, pattern):
              "-e", f"USERS={USERS}", "-e", f"SEED={pattern}", "-e", "OUT=/out", "/load.js"], capture_output=True, text=True, check=False, timeout=1500)
         (out / "k6.log").write_text(k6.stdout + k6.stderr)
         (out / "start.txt").write_text(re.search(r"START ([\d.]+)", k6.stdout + k6.stderr)[1])
+        # k6 stops early when a pattern ends without users. Record and scale the full ten minutes for every pattern.
+        time.sleep(max(0, float((out / "start.txt").read_text()) + WINDOW + 2 - time.time()))
         if k6.returncode:
             (out / "INVALID").write_text(f"k6 ended with code {k6.returncode}\n")
     finally:
