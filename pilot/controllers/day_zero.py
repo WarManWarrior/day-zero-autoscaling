@@ -212,6 +212,7 @@ class DayZeroPolicy:
     fill: float = 0.75
     forecast: bool = True
     growth_threshold: float = 0.15
+    chance: float = 0.0     # also ignore a rise below this many standard deviations of random arrivals (0: the pilot)
     interval_seconds: float = 5.0
     startup_gamma: float = 0.2
     limits: ReplicaLimits = field(default_factory=ReplicaLimits)
@@ -227,6 +228,12 @@ class DayZeroPolicy:
         g = self.startup_gamma
         self.startup_seconds = (1 - g) * self.startup_seconds + g * seconds
 
+    def _spread(self, rates: dict[str, float], seconds: float) -> float:
+        """How far apart two readings of the same steady traffic usually are, in cores. A count of n random
+        arrivals varies by about sqrt(n), so a few heavy requests jump around and thousands of light ones don't."""
+        cost, last = self.costs.cpu_seconds, self._last_rates or {}
+        return math.sqrt(sum((v + last.get(r, 0.0)) * cost.get(r, 0.0) ** 2 for r, v in rates.items()) / seconds)
+
     def _need(self, demand: float) -> float:
         correction = self.check.correction if self.check else 1.0
         return self.costs.pods_for(demand * correction, self.fill, self.limits.n_max)
@@ -241,7 +248,7 @@ class DayZeroPolicy:
             rise = demand - self.costs.demand(
                 {r: v for r, v in self._last_rates.items() if r in self.costs.cpu_seconds}
             )
-            if rise > self.growth_threshold * demand:
+            if rise > max(self.growth_threshold * demand, self.chance * self._spread(rates, now - self._last_time)):
                 # A pod asked for now serves after start-up, and the next chance to ask is
                 # one interval away.
                 ahead = self.startup_seconds + self.interval_seconds

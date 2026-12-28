@@ -2,7 +2,8 @@
 
 **The pilot failed its success rule.** Our method passed at first launch and failed after the costlier release. The rule needs both.
 
-50 runs: five autoscalers, two situations, five paired seeds each. The rule and settings were committed before the first run
+50 runs: five autoscalers, two situations, five paired seeds each. All of them used the small one-service test app in
+`pilot/app` and traffic from our own load generator. None used the 12-service [shop](../shop/README.md) or real traffic records. The rule and settings were committed before the first run
 ([`b3131a6`](https://github.com/WarManWarrior/day-zero-autoscaling/commit/b3131a6a17466ca445457512d519a86b4aad4bf1)). No run was rejected or
 repeated. The verdict comes from `pilot/judge.py`, and a separately written calculation from the raw files gave the same
 seconds and CPU figures for every autoscaler.

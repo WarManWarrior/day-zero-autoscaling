@@ -24,9 +24,9 @@ predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and lim
 | `pilot/README.md` | How to set up and run the pilot, and what has been checked |
 | `pilot/controllers/` | The autoscalers written for this project |
 | `pilot/campaign.py` | Runs every stage of the pilot unattended |
-| `docs/REAL_TRAFFIC.md`, `pilot/real_launch.py` | First launch with traffic shaped by real Azure apps: its design and proposed rule, and the program that runs it. Not yet run |
+| `docs/REAL_TRAFFIC.md`, `shop/study/` | First launch of the 12-service shop with 600 users shaped by real Azure apps: its design and rule, and the program that runs it. Results go in `pilot/results/real-traffic-shop/`. `pilot/real_launch.py` is the backup on the small app |
 | `docs/SECOND_ROUND.md`, `pilot/round2.py` | The second round: its design and rule, and the program that runs it. Its data goes in `pilot/round2/` |
-| `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits, and what the method needs before it can run on it |
+| `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits |
 | `pilot/results/` | Every run in order with a page each, and the graphs. Rebuilt by `summarise.py` and `plot.py` |
 | `prior/` | Earlier simulations. Not evidence |
 | `CLAUDE.md` | The research rules |
@@ -165,8 +165,8 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 `docs/PLAN.md` has the full version of each step.
 1. A separately reported second round: costs measured with several pods running together, and a check against live CPU. Its rule,
    seeds and settings are in `docs/SECOND_ROUND.md`, and `pilot/round2.py` runs it.
-2. Extend the method to several services and to memory. The [test shop](../shop/README.md) is ready for this, but
-   `day_zero.py` can't run it yet.
+2. Extend the method to several services and to memory. `shop/study/` runs one copy of the pilot's autoscaler per service of the
+   [test shop](../shop/README.md), untuned and for CPU only.
 3. The main study: the base paper's 600 users, a replayed real traffic trace, falling traffic, an Ursa-style competitor and
    Smart HPA, with at least 10 runs per case. Its deciding measures are fixed in writing first. Claiming to beat ProSmart HPA
    needs several services, a recreated sharing step and the base paper's own CPU measures.

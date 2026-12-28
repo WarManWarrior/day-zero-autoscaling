@@ -59,8 +59,8 @@ By hand, the steps are:
    Open `results/index.html`.
    Pilot results stay hidden there until all 50 runs are finished
 
-## First launch with real traffic
-`docs/REAL_TRAFFIC.md` has the design. Rebuild `pilot-controllers`, keep the pilot's app images, and run this before the second round:
+## First launch with real traffic on the small app
+This is the backup for the [shop's version](../shop/study/README.md). `docs/REAL_TRAFFIC.md` has the design. Rebuild `pilot-controllers`, keep the pilot's app images, and run this before the second round:
 ```bash
 mkdir -p real-launch && nohup python3 real_launch.py >> real-launch/log.txt 2>&1 &
 python3 real_launch.py judge        # when all 25 runs are done
