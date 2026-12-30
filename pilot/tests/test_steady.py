@@ -1,0 +1,104 @@
+"""The CPU fix, cost learning and memory (docs/CPU_FIX.md)."""
+import json
+import random
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
+from day_zero import CostLearner, DayZeroPolicy, ReplicaLimits, RouteCosts, megabytes, parse_answered
+
+COSTS = RouteCosts({"a": 0.01, "b": 0.05}, pod_cores=0.5, startup_seconds=10)
+
+
+def feed(policy, rates, pods=1, start=0.0):
+    out = []
+    for i, r in enumerate(rates):
+        pods = policy.decide(start + 5 * i, r if isinstance(r, dict) else {"a": r}, pods)["pods"]
+        out.append(pods)
+    return out
+
+
+def test_steady_rise_is_seen_over_two_readings_and_damped():
+    policy = DayZeroPolicy.steady(COSTS)
+    for i, r in enumerate((100, 100, 200, 200)):
+        d = policy.decide(5 * i, {"a": r}, 4)
+    # 1 core more in 10 s, over 15 s ahead that fade with 20 s: 20 x (1 - e^-0.75) = 10.55
+    assert d["expected_cores"] - d["demand_cores"] == pytest.approx(0.1 * 10.553, rel=1e-3)
+
+
+def test_pods_only_the_forecast_wanted_go_soon_and_others_stay_for_three_startups():
+    policy = DayZeroPolicy.steady(COSTS)
+    pods = feed(policy, [100, 100, 200, 200] + [200] * 12)
+    assert max(pods) > 5 and pods[-1] == 5             # 2 cores / (0.5 x 0.85) = 4.7
+    after = feed(policy, [20] * 9, pods[-1], start=80)
+    assert after[:4] == [5] * 4 and after[-1] == 1     # last wanted at 75 s, kept for 30 s
+
+
+def test_without_forecast_it_never_asks_for_more_than_demand():
+    policy = DayZeroPolicy.steady(COSTS, forecast=False)
+    assert max(feed(policy, [100, 200, 300, 300])) == 8
+
+
+def test_scarcer_resource_decides():
+    heavy = RouteCosts({"a": 0.01}, 0.5, 10, memory_mb_seconds={"a": 20.0}, pod_memory_mb=200)
+    p = DayZeroPolicy.steady(heavy)
+    d = p.decide(0, {"a": 50}, 1)                       # CPU: 1.2 pods. Memory: 1,000 MB / (200 x 0.75) = 6.7
+    assert d["pods"] == 7 and d["memory_pods"] == pytest.approx(6.667, rel=1e-3)
+    assert DayZeroPolicy.steady(COSTS).decide(0, {"a": 50}, 1)["pods"] == 2
+
+
+def test_memory_comes_from_the_costs_file(tmp_path):
+    raw = {"cpu_seconds": {"a": 0.01}, "pod_cores": 0.5, "startup_seconds": 10}
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps(raw))
+    assert RouteCosts.load(path).pod_memory_mb is None
+    path.write_text(json.dumps({**raw, "memory": {"limit_mb": 256, "idle_mb": 56, "mb_seconds": {"a": 3}}}))
+    assert RouteCosts.load(path).pod_memory_mb == 200
+    path.write_text(json.dumps({**raw, "memory": {"limit_mb": 50, "idle_mb": 56, "mb_seconds": {"a": 3}}}))
+    with pytest.raises(ValueError):
+        RouteCosts.load(path)
+    assert [megabytes(x) for x in ("2048Ki", "64Mi", "1Gi", "1048576")] == [2, 64, 1024, 1]
+
+
+def test_learner_finds_which_route_costs_more_than_measured():
+    rng, learner, true = random.Random(1), CostLearner(), {"a": 0.006, "b": 0.08}
+    for _ in range(60):
+        rates = {"a": rng.uniform(20, 200), "b": rng.uniform(2, 30)}
+        used = sum(rates[r] * c for r, c in true.items()) * rng.gauss(1, 0.03)
+        learner.learn(rates, used, 20, COSTS)
+    learnt = learner.apply(COSTS).cpu_seconds
+    assert learnt["a"] == pytest.approx(0.006, rel=0.1) and learnt["b"] == pytest.approx(0.08, rel=0.1)
+
+
+def test_learner_ignores_what_full_pods_cannot_show_and_forgets_on_release():
+    learner = CostLearner()
+    learner.learn({"a": 100}, 0.5, 1, COSTS)            # one full pod, twice the work it can do
+    assert not learner.times
+    learner.learn({"a": 10}, 0.2, 1, COSTS)
+    assert 1 < learner.times["a"] <= 2
+    learner.forget()
+    assert not learner.times
+
+
+def test_learner_waits_for_settled_pods_and_new_readings():
+    learner, two = CostLearner(), frozenset({"x", "y"})
+    for i in range(20):
+        t = 5.0 * i
+        pods = two if t < 30 else frozenset({"x", "z"})
+        learner.observe(t, pods, (str(t // 15), {p: 0.2 for p in pods}), {"a": 20 * t}, COSTS)
+        if t < 80:                                      # pods changed at 30 s; settled at 50 s; a window ends at 80 s
+            assert not learner.times
+    assert learner.times["a"] > 1.5                     # 0.4 cores used where 0.2 were expected
+
+
+def test_policy_scales_on_learned_costs():
+    policy = DayZeroPolicy.steady(COSTS, learner=CostLearner(), limits=ReplicaLimits())
+    policy.learner.learn({"a": 50}, 1.0, 4, COSTS)
+    assert policy.decide(0, {"a": 100}, 1)["demand_cores"] > 1.8
+
+
+def test_redirects_count_as_answers():
+    line = 'haproxy_backend_http_responses_total{proxy="r_a",code="%s"} %d\n'
+    assert parse_answered("".join(line % x for x in (("2xx", 3), ("3xx", 4), ("5xx", 9)))) == {"r_a": 7}

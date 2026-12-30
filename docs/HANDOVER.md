@@ -1,6 +1,6 @@
 # Handover
 
-What someone needs to take this project over. Last updated 29 December 2026 (India time).
+What someone needs to take this project over. Last updated 30 December 2026 (India time).
 
 ## In short
 Autoscalers that forecast need a service's history. A new service has none, and a release that makes requests costlier
@@ -17,6 +17,9 @@ predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and lim
 On the 12-service shop, at first launch only and with 600 users following real Azure patterns, our method had 11 s of poor service against 30 s for the best competitor, but set aside 21% more CPU where the rule allows 10%. It failed that rule as well
 ([results](../pilot/results/real-traffic-shop/README.md)).
 
+Since then the method has been changed to spend less CPU, to learn costs from live CPU and to count memory, in a way that isn't tied to any application
+([`CPU_FIX.md`](CPU_FIX.md)). In simulation the extra CPU fell from about 50% to about 10%, and the forecast added little. No cluster run has tested this yet.
+
 ## Where things are
 | Path | Contents |
 | --- | --- |
@@ -31,6 +34,8 @@ On the 12-service shop, at first launch only and with 600 users following real A
 | `docs/SECOND_ROUND.md`, `pilot/round2.py` | The second round: its design and rule, and the program that runs it. Its data goes in `pilot/round2/` |
 | `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits |
 | `pilot/results/` | Every run in order with a page each, and the graphs. Rebuilt by `summarise.py` and `plot.py` |
+| `docs/CPU_FIX.md`, `simulation/` | The changes of 30 December and the simulation that chose their settings. Not evidence |
+| `docs/SECOND_APP.md`, `second-app/` | The second application, Train Ticket: why, whether it fits, and a script to try it |
 | `prior/` | Earlier simulations. Not evidence |
 | `CLAUDE.md` | The research rules |
 
@@ -92,6 +97,9 @@ growing traffic.
 Two additions for the second round are off unless asked for, and the pilot didn't have them: costs that rise with the number of pods
 (`cpu_factor` in the costs file), and `--live-check`, which raises the costs when live CPU shows they are too low.
 
+Three more were added on 30 December, also off unless asked for: `--steady`, `--learn-costs`, and memory in the costs file
+([`CPU_FIX.md`](CPU_FIX.md)).
+
 `reactive_costs` is the same program without step 3. At the same fill target, the difference between the two would be the value
 of the forecast. The pilot tuned them to different targets (0.75 and 0.65), so its results don't separate the two effects.
 
@@ -147,7 +155,7 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
   made it fail the release half of the pilot, as predicted; `docs/PLAN.md` has the arithmetic.
 - The pilot doesn't test falling traffic, memory or several services.
 - The forecast covers only about the first 33 s of a steady ramp. Its 15% threshold was chosen with a simulation.
-- Route costs are never corrected from live traffic. If the sandbox is wrong, so is the scaling.
+- In the runs so far, route costs were never corrected from live traffic. If the sandbox is wrong, so is the scaling.
 - CPU readings arrive about every 15 s, which handicaps the two CPU-based autoscalers. That is how Kubernetes works, and
   the paper should say so.
 - A pilot pass supports going on to the main study. It does not support a claim in the paper.
@@ -161,15 +169,18 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 | First launch is the main claim; the costlier release is a smaller second test | The idea is clearest where there is no history |
 | Keep our tuned setting although we predict it fails at the release | Changing it now would be choosing the answer |
 | Repeat only the competitors' disturbed tuning runs | Any harm from the disturbance then falls on our method |
-| Keep the 15% growth rule over 5 s | Longer windows used more CPU for no gain in simulation |
+| Keep the 15% growth rule over 5 s in the pilot | Longer windows used more CPU for no gain in simulation. The CPU fix uses two readings of 5 s, because rare heavy requests need it |
+| No weights for the metrics; the scarcer resource decides | Weights left services short in simulation (`CPU_FIX.md`) |
+| Train Ticket as the second application | Heavy, many routes, not a shop (`SECOND_APP.md`) |
 | Give up on a queued request after 1 s | Otherwise a slow autoscaler exhausts the load generator and its run is discarded |
 
 ## What comes next
 `docs/PLAN.md` has the full version of each step.
-1. A separately reported second round: costs measured with several pods running together, and a check against live CPU. Its rule,
+1. Prepare Train Ticket and, when the owner says so, do short trial runs of the changed method on both applications.
+2. A separately reported second round: costs measured with several pods running together, and a check against live CPU. Its rule,
    seeds and settings are in `docs/SECOND_ROUND.md`, and `pilot/round2.py` runs it.
-2. Extend the method to several services and to memory. `shop/study/` runs one copy of the pilot's autoscaler per service of the
+3. Extend the method to several services and to memory. `shop/study/` runs one copy of the pilot's autoscaler per service of the
    [test shop](../shop/README.md), untuned and for CPU only.
-3. The main study: the base paper's 600 users, a replayed real traffic trace, falling traffic, an Ursa-style competitor and
+4. The main study: the base paper's 600 users, a replayed real traffic trace, falling traffic, an Ursa-style competitor and
    Smart HPA, with at least 10 runs per case. Its deciding measures are fixed in writing first. Claiming to beat ProSmart HPA
    needs several services, a recreated sharing step and the base paper's own CPU measures.

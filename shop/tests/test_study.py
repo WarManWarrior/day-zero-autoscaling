@@ -58,7 +58,7 @@ def test_every_service_gets_the_same_limits_from_both_ordinary_autoscalers():
 
 def test_our_autoscaler_sees_only_the_front_door():
     page = 'x{proxy="r_storefront_home"} 5\nx{proxy="r_catalog_search"} 9'
-    assert scaler.front_door_only(page) == 'x{proxy="r_storefront_home"} 5\n'
+    assert scaler.front_door_only(page, "r_storefront_") == 'x{proxy="r_storefront_home"} 5\n'
 
 
 @pytest.mark.parametrize("before, now, cost, trusted", [(0.2, 0.6, 0.9, False), (200, 600, 0.0009, True)])
@@ -115,3 +115,14 @@ def data(ours, best, cpu=100):
 ])
 def test_verdict(ours, best, cpu, verdict):
     assert study.decide(data(ours, best, cpu))[-1] == verdict
+
+
+def test_use_of_each_pod_is_recorded_in_cores_and_megabytes():
+    item = {"timestamp": "t", "metadata": {"name": "photos-1", "labels": {"app": "photos"}},
+            "containers": [{"usage": {"cpu": "250m", "memory": "2048Ki"}}, {"usage": {"cpu": "1u", "memory": "1Mi"}}]}
+    assert study.use_rows([item]) == [("t", "photos", "photos-1", 0.25, 3.0)]
+
+
+def test_nothing_in_the_autoscaler_names_the_shop():
+    code = Path(scaler.__file__).read_text().split('"""', 2)[2] + (Path(scaler.__file__).parents[2] / "pilot/controllers/day_zero.py").read_text()
+    assert not [s for s in [*manifests.SERVICES, "shop"] if s in code.replace("r_storefront_", "")]

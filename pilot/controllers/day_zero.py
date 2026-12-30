@@ -14,6 +14,9 @@ which behaves differently where a service has no history. This one:
 
 Two parts were added for the second round (docs/SECOND_ROUND.md), and without them it decides as it did in the pilot:
 costs that depend on the number of pods (``cpu_factor`` in the costs file) and ``--live-check``.
+
+Three more were added after the first launch with real traffic (docs/CPU_FIX.md), off unless asked for: ``--steady``, ``--learn-costs`` and memory
+(``memory`` in the costs file). Nothing here knows any application: what differs between them is in the costs file.
 """
 
 from __future__ import annotations
@@ -25,12 +28,12 @@ import re
 import time
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 _SESSIONS = re.compile(r'^haproxy_backend_sessions_total\{proxy="([^"]+)"\} (\S+)$', re.MULTILINE)
 _ANSWERED = re.compile(
-    r'^haproxy_backend_http_responses_total\{proxy="([^"]+)",code="2xx"\} (\S+)$', re.MULTILINE
+    r'^haproxy_backend_http_responses_total\{proxy="([^"]+)",code="[23]xx"\} (\S+)$', re.MULTILINE
 )
 _UNITS = {"n": 1e-9, "u": 1e-6, "m": 1e-3}
 
@@ -40,6 +43,12 @@ def cores(quantity: str) -> float:
     if quantity[-1] in _UNITS:
         return float(quantity[:-1]) * _UNITS[quantity[-1]]
     return float(quantity)
+
+
+def megabytes(quantity: str) -> float:
+    """Kubernetes memory quantity to MB of 1024 x 1024 bytes: '51200Ki', '64Mi' or '1000000'."""
+    unit = {"Ki": 1 / 1024, "Mi": 1.0, "Gi": 1024.0}.get(quantity[-2:])
+    return float(quantity[:-2]) * unit if unit else float(quantity) / 2**20
 
 
 def _ready_at(pod):
@@ -59,8 +68,12 @@ def parse_arrivals(text: str, prefix: str = "r_") -> dict[str, float]:
 
 
 def parse_answered(text: str, prefix: str = "r_") -> dict[str, float]:
-    """Requests each route has answered successfully so far."""
-    return {n: float(v) for n, v in _ANSWERED.findall(text) if n.startswith(prefix)}
+    """Requests each route has answered successfully so far. A redirect is an answer too: many forms end with one."""
+    out: dict[str, float] = {}
+    for n, v in _ANSWERED.findall(text):
+        if n.startswith(prefix):
+            out[n] = out.get(n, 0.0) + float(v)
+    return out
 
 
 @dataclass
@@ -79,15 +92,18 @@ class ReplicaLimits:
         As in the HPA: ignore needs within the tolerance of the current count, and only
         remove pods once nothing in the hold period has asked for them.
         """
-        near = abs(pods_needed / max(current, 1) - 1.0) <= self.tolerance
-        # The small allowance stops 3.0000000001 from becoming 4 pods.
-        wanted = current if near else math.ceil(pods_needed - 1e-9)
-        wanted = min(self.n_max, max(self.n_min, wanted))
+        wanted = self.whole(pods_needed, current)
         self._recent = [(t, n) for t, n in self._recent if now - t < self.hold_seconds]
         self._recent.append((now, wanted))
         if wanted < current:
             return min(current, max(n for _, n in self._recent))
         return wanted
+
+    def whole(self, pods_needed: float, current: int) -> int:
+        near = abs(pods_needed / max(current, 1) - 1.0) <= self.tolerance
+        # The small allowance stops 3.0000000001 from becoming 4 pods.
+        wanted = current if near else math.ceil(pods_needed - 1e-9)
+        return min(self.n_max, max(self.n_min, wanted))
 
 
 @dataclass(frozen=True)
@@ -99,20 +115,28 @@ class RouteCosts:
     startup_seconds: float
     # (pods, how many times the measured cost a request takes with that many pods running)
     cpu_factor: tuple[tuple[int, float], ...] = ((1, 1.0),)
+    # Extra memory a request holds x how long it holds it, and the memory one pod has for that. None: scale on CPU only.
+    memory_mb_seconds: dict[str, float] = field(default_factory=dict)
+    pod_memory_mb: float | None = None
 
     @classmethod
     def load(cls, path: Path) -> RouteCosts:
         raw = json.loads(path.read_text(encoding="utf-8"))
+        memory = raw.get("memory")
         costs = cls(
             cpu_seconds={str(k): float(v) for k, v in raw["cpu_seconds"].items()},
             pod_cores=float(raw["pod_cores"]),
             startup_seconds=float(raw["startup_seconds"]),
             cpu_factor=tuple(sorted((int(n), float(f)) for n, f in raw.get("cpu_factor", [[1, 1.0]]))),
+            memory_mb_seconds={str(k): float(v) for k, v in memory["mb_seconds"].items()} if memory else {},
+            pod_memory_mb=float(memory["limit_mb"]) - float(memory["idle_mb"]) if memory else None,
         )
         if not costs.cpu_seconds or min(costs.cpu_seconds.values()) <= 0 or costs.pod_cores <= 0:
             raise ValueError(f"{path}: route costs and pod_cores must be positive")
         if not costs.cpu_factor or min(f for _, f in costs.cpu_factor) <= 0:
             raise ValueError(f"{path}: cpu_factor must be positive")
+        if memory and (costs.pod_memory_mb <= 0 or min(costs.memory_mb_seconds.values(), default=0) < 0):
+            raise ValueError(f"{path}: a pod needs more memory than it uses when idle, and memory costs can't be negative")
         return costs
 
     def factor(self, pods: float) -> float:
@@ -144,6 +168,12 @@ class RouteCosts:
         if missing:
             raise KeyError(f"no measured cost for {', '.join(sorted(missing))}")
         return sum(rate * self.cpu_seconds[r] for r, rate in rates.items() if rate > 0)
+
+    def pods_for_memory(self, rates: dict[str, float], fill: float) -> float:
+        """Pods needed to hold the requests in progress: on average, rate x how long each one stays."""
+        if self.pod_memory_mb is None:
+            return 0.0
+        return sum(v * self.memory_mb_seconds.get(r, 0.0) for r, v in rates.items() if v > 0) / (self.pod_memory_mb * fill)
 
 
 @dataclass
@@ -205,6 +235,77 @@ class LiveCheck:
 
 
 @dataclass
+class CostLearner:
+    """Learn from live CPU what each route really costs, starting from the measured costs. Raises and lowers them.
+
+    Each reading says only what all routes used together. A Kalman filter shares the difference out: most of it goes to the routes
+    that explain most of the CPU. Readings count only while the same pods are ready, so that starting pods don't blur them.
+    """
+
+    prior: float = 0.3          # how far off a measured cost may be (standard deviation, as a share)
+    noise: float = 0.1          # the same for one live reading
+    drift: float = 0.02         # how much a cost may change between two readings
+    low: float = 0.5
+    high: float = 2.0
+    settle_seconds: float = 20.0
+    window_seconds: float = 30.0
+    full: float = 0.95
+    times: dict[str, float] = field(default_factory=dict, init=False)       # route: live cost / measured cost
+    _spread: dict[str, dict[str, float]] = field(default_factory=dict, init=False)
+    _pods: frozenset[str] = field(default=frozenset(), init=False)
+    _since: float = field(default=0.0, init=False)
+    _first: tuple[float, dict[str, float]] | None = field(default=None, init=False)
+    _use: list[float] = field(default_factory=list, init=False)
+    _seen: str = field(default="", init=False)
+
+    def forget(self) -> None:
+        self.times, self._spread, self._pods = {}, {}, frozenset()
+
+    def apply(self, costs: RouteCosts) -> RouteCosts:
+        return replace(costs, cpu_seconds={r: c * self.times.get(r, 1.0) for r, c in costs.cpu_seconds.items()})
+
+    def observe(self, now: float, ready: frozenset[str], reading: tuple[str, dict[str, float]], answered: dict[str, float],
+                costs: RouteCosts) -> None:
+        if not ready or ready != self._pods:
+            self._pods, self._since, self._first = ready, now, None
+            return
+        if now - self._since < self.settle_seconds:
+            return
+        taken, use = reading
+        if self._first is None:
+            self._first, self._use, self._seen = (now, dict(answered)), [], taken
+            return
+        if taken != self._seen and ready <= set(use):
+            self._seen = taken
+            self._use.append(sum(use[p] for p in ready))
+        start, before = self._first
+        if now - start < self.window_seconds or not self._use:
+            return
+        self._first = None
+        if any(n < before.get(r, 0.0) for r, n in answered.items()):
+            return              # the proxy restarted
+        rates = {r: (n - before.get(r, 0.0)) / (now - start) for r, n in answered.items() if r in costs.cpu_seconds}
+        self.learn(rates, sum(self._use) / len(self._use), len(ready), costs)
+
+    def learn(self, rates: dict[str, float], used: float, pods: int, costs: RouteCosts) -> None:
+        part = {r: v * costs.cpu_seconds[r] * costs.factor(pods) for r, v in rates.items() if v > 0}
+        expected = sum(x * self.times.get(r, 1.0) for r, x in part.items())
+        if expected < 0.05 * costs.pod_cores:
+            return              # mostly what an idle pod uses
+        if used < expected and used > self.full * pods * costs.pod_cores:
+            return              # full pods can't show a higher cost, and this isn't a sign of a lower one
+        for r in part:
+            self.times.setdefault(r, 1.0)
+            self._spread.setdefault(r, {})[r] = self._spread.get(r, {}).get(r, self.prior**2) + self.drift**2
+        cov = {r: sum(self._spread[r].get(q, 0.0) * x for q, x in part.items()) for r in self.times}
+        gain = {r: c / (sum(cov[q] * x for q, x in part.items()) + (self.noise * expected) ** 2) for r, c in cov.items()}
+        for r in self.times:
+            self.times[r] = min(self.high, max(self.low, self.times[r] + gain[r] * (used - expected)))
+            for q in self.times:
+                self._spread[r][q] = self._spread[r].get(q, 0.0) - gain[r] * cov[q]
+
+
+@dataclass
 class DayZeroPolicy:
     """Decide how many pods are needed. Holds no Kubernetes or network code."""
 
@@ -217,22 +318,60 @@ class DayZeroPolicy:
     startup_gamma: float = 0.2
     limits: ReplicaLimits = field(default_factory=ReplicaLimits)
     check: LiveCheck | None = None
+    learner: CostLearner | None = None
+    # The next four are the CPU fix (docs/CPU_FIX.md). As they stand here they change nothing; steady() sets them.
+    trend_readings: int = 1         # compare this many readings with as many before them, not one with one
+    damping_seconds: float = 0.0    # a rise is expected to fade this fast (0: to last through start-up)
+    hold_startups: float = 0.0      # keep pods for this many start-up times (0: limits.hold_seconds)
+    forecast_expires: bool = False  # a pod only the forecast asked for goes if demand hasn't followed once it is ready
+    memory_fill: float = 0.75
     startup_seconds: float = field(init=False)
     _last_rates: dict[str, float] | None = field(default=None, init=False)
     _last_time: float = field(default=0.0, init=False)
+    _past: list[tuple[float, dict[str, float]]] = field(default_factory=list, init=False)
+    _expected: list[tuple[float, int]] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
         self.startup_seconds = self.costs.startup_seconds
+
+    @classmethod
+    def steady(cls, costs: RouteCosts, **settings: object) -> DayZeroPolicy:
+        """The method after the CPU fix. The numbers are the same for every application."""
+        return cls(costs, **{"fill": 0.85, "chance": 2.0, "trend_readings": 2, "damping_seconds": 20.0, "hold_startups": 3.0,
+                             "forecast_expires": True, **settings})  # type: ignore[arg-type]
 
     def observe_startup(self, seconds: float) -> None:
         g = self.startup_gamma
         self.startup_seconds = (1 - g) * self.startup_seconds + g * seconds
 
-    def _spread(self, rates: dict[str, float], seconds: float) -> float:
-        """How far apart two readings of the same steady traffic usually are, in cores. A count of n random
-        arrivals varies by about sqrt(n), so a few heavy requests jump around and thousands of light ones don't."""
-        cost, last = self.costs.cpu_seconds, self._last_rates or {}
-        return math.sqrt(sum((v + last.get(r, 0.0)) * cost.get(r, 0.0) ** 2 for r, v in rates.items()) / seconds)
+    def _mean(self, readings: list[tuple[float, dict[str, float]]]) -> tuple[float, float, float]:
+        """(cores, their variance if arrivals are random, seconds) over some readings, priced at today's costs, so that a release is
+        not read as growth. A count of n random arrivals varies by about sqrt(n), so a few heavy requests jump around and thousands
+        of light ones don't."""
+        cost, seconds = self.prices.cpu_seconds, sum(dt for dt, _ in readings)
+        cores = sum(dt * v * cost.get(r, 0.0) for dt, rates in readings for r, v in rates.items() if v > 0) / seconds
+        square = sum(dt * v * cost.get(r, 0.0) ** 2 for dt, rates in readings for r, v in rates.items() if v > 0) / seconds
+        return cores, square / seconds, seconds
+
+    @property
+    def prices(self) -> RouteCosts:
+        return self.learner.apply(self.costs) if self.learner else self.costs
+
+    def _coming(self) -> float:
+        """Extra cores expected by the time a pod asked for now can serve. 0 without a rise that is large and not just chance."""
+        n = min(self.trend_readings, len(self._past) // 2)
+        if not self.forecast or not n:
+            return 0.0
+        now, spread, seconds = self._mean(self._past[-n:])
+        before, spread_before, _ = self._mean(self._past[-2 * n:-n])
+        rise = now - before
+        if rise <= max(self.growth_threshold * now, self.chance * math.sqrt(spread + spread_before)):
+            return 0.0
+        # A pod asked for now serves after start-up, and the next chance to ask is one interval away.
+        ahead = self.startup_seconds + self.interval_seconds
+        if self.damping_seconds:
+            ahead = self.damping_seconds * (1 - math.exp(-ahead / self.damping_seconds))
+        return rise / seconds * ahead
 
     def _need(self, demand: float) -> float:
         correction = self.check.correction if self.check else 1.0
@@ -241,31 +380,50 @@ class DayZeroPolicy:
     def decide(
         self, now: float, rates: dict[str, float], current: int, full: bool = False
     ) -> dict[str, float | int]:
-        demand = self.costs.demand(rates)
-        expected = demand
-        if self.forecast and self._last_rates is not None and now > self._last_time:
-            # Price the previous rates at today's costs, so a release is not read as growth.
-            rise = demand - self.costs.demand(
-                {r: v for r, v in self._last_rates.items() if r in self.costs.cpu_seconds}
-            )
-            if rise > max(self.growth_threshold * demand, self.chance * self._spread(rates, now - self._last_time)):
-                # A pod asked for now serves after start-up, and the next chance to ask is
-                # one interval away.
-                ahead = self.startup_seconds + self.interval_seconds
-                expected = demand + rise / (now - self._last_time) * ahead
+        demand = self.prices.demand(rates)
+        if self._last_rates is not None and now > self._last_time:
+            self._past = [*self._past, (now - self._last_time, dict(rates))][-2 * self.trend_readings:]
+        elif self._last_rates is None:
+            self._past = [(self.interval_seconds, dict(rates))]
+        expected = demand + self._coming()
         self._last_rates, self._last_time = dict(rates), now
+        if self.hold_startups:
+            self.limits.hold_seconds = max(15.0, self.hold_startups * self.startup_seconds)
         if full and self.check and demand > 0:
             # Raise the costs until this demand asks for one more pod, so that it also stays.
             top = min(current + 1, self.limits.n_max)
             covered = top * self.costs.pod_cores * self.fill / self.costs.factor(top)
             self.check.correction = min(self.check.most, max(self.check.correction, covered / demand))
-        pods = self.limits.settle(now, self._need(expected), current)
+        memory = self.costs.pods_for_memory(rates, self.memory_fill)
+        need = self.combine(self._need(demand), memory)
+        soon = need if expected == demand else self.combine(self._need(expected), memory * expected / demand)
+        if self.forecast_expires:
+            pods = max(self.limits.settle(now, need, current), self._ahead(now, soon, expected > demand, current))
+        else:
+            pods = self.limits.settle(now, soon, current)
         if full and self._need(demand) > current:
             pods = max(pods, min(current + 1, self.limits.n_max))      # the 10% tolerance must not hide it
         decision: dict[str, float | int] = {"demand_cores": demand, "expected_cores": expected, "pods": pods}
+        if self.costs.pod_memory_mb is not None:
+            decision.update(memory_pods=memory)
+        if self.learner:
+            decision.update(times={r: round(x, 3) for r, x in self.learner.times.items()})
         if self.check:
             decision.update(correction=self.check.correction, full=int(full))
         return decision
+
+    @staticmethod
+    def combine(cpu_pods: float, memory_pods: float) -> float:
+        """The scarcer resource decides. So one shortage is enough to add pods, and pods go only when neither needs them.
+        There are no weights to set for each application: an average would let idle CPU hide a memory shortage."""
+        return max(cpu_pods, memory_pods)
+
+    def _ahead(self, now: float, pods_needed: float, rising: bool, current: int) -> int:
+        """Pods asked for by the forecast, kept until they have had time to start and be used."""
+        self._expected = [(t, n) for t, n in self._expected if now - t < self.startup_seconds + 2 * self.interval_seconds]
+        if rising:
+            self._expected.append((now, self.limits.whole(pods_needed, current)))
+        return max((n for _, n in self._expected), default=0)
 
 
 class DayZeroController:
@@ -317,8 +475,9 @@ class DayZeroController:
         if text != self._costs_text:
             self.policy.costs = RouteCosts.load(self.costs_path)
             self._costs_text = text
-            if self.policy.check:
-                self.policy.check.forget()
+            for part in (self.policy.check, self.policy.learner):
+                if part:
+                    part.forget()
             self.log("costs_loaded", costs=self.policy.costs.cpu_seconds)
 
     def _time_new_pods(self) -> None:
@@ -340,8 +499,8 @@ class DayZeroController:
         )
 
     def _pods_full(self, now: float, page: str, current: int) -> bool:
-        """The live check. If CPU can't be read, scaling goes on without it."""
-        if self.policy.check is None:
+        """The live check, and learning costs. If CPU can't be read, scaling goes on without them."""
+        if self.policy.check is None and self.policy.learner is None:
             return False
         try:
             items = self.metrics.list_namespaced_custom_object(  # type: ignore[attr-defined]
@@ -351,7 +510,9 @@ class DayZeroController:
                 return False
             use = {i["metadata"]["name"]: sum(cores(c["usage"]["cpu"]) for c in i["containers"]) for i in items}
             reading = (max(i["timestamp"] for i in items), use)
-            return self.policy.check.observe(
+            if self.policy.learner:
+                self.policy.learner.observe(now, self._ready, reading, parse_answered(page), self.policy.costs)
+            return self.policy.check is not None and self.policy.check.observe(
                 now, self._ready, current, reading, parse_answered(page), self.policy.costs
             )
         except Exception as exc:
@@ -414,10 +575,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--namespace", required=True)
     parser.add_argument("--deployment", required=True)
     parser.add_argument("--selector", required=True)
-    parser.add_argument("--fill", type=float, default=0.75, help="share of each pod to use")
+    parser.add_argument("--fill", type=float, help="share of each pod to use")
     parser.add_argument("--max-pods", type=int, default=12)
     parser.add_argument("--no-forecast", action="store_true", help="react to current demand only")
     parser.add_argument("--live-check", action="store_true", help="raise the costs when live CPU shows they are too low")
+    parser.add_argument("--steady", action="store_true", help="the CPU fix; --fill then defaults to 0.85")
+    parser.add_argument("--learn-costs", action="store_true", help="learn from live CPU what each route costs")
     return parser
 
 
@@ -429,12 +592,13 @@ def main(argv: list[str] | None = None) -> int:
         config.load_incluster_config()
     except config.ConfigException:
         config.load_kube_config()
-    policy = DayZeroPolicy(
+    policy = (DayZeroPolicy.steady if args.steady else DayZeroPolicy)(
         RouteCosts.load(args.costs),
-        fill=args.fill,
+        fill=args.fill or (0.85 if args.steady else 0.75),
         forecast=not args.no_forecast,
         limits=ReplicaLimits(n_max=args.max_pods),
         check=LiveCheck() if args.live_check else None,
+        learner=CostLearner() if args.learn_costs else None,
     )
     DayZeroController(
         policy,

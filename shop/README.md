@@ -110,7 +110,7 @@ That filter was a throwaway wrapper. What the main study needs, in order. [`stud
 3. **Demand from the front door.** A service only sees calls that reach it. While the storefront is short of capacity, it holds
    back calls to everything behind it, so services scale one after another. `measure.py` already records what each shopper
    action costs in every service, which is the input for scaling them all at once.
-4. **Memory.** The method counts CPU only. Here HAProxy limits photos and reports to 2 at once per pod, which protects their memory.
+4. **Memory.** The method counts CPU only. Here HAProxy limits photos and reports to 2 at once per pod, which protects their memory. Since 30 December the method can count memory too ([how](../docs/CPU_FIX.md#memory)); this shop has no memory costs file yet.
 
 These are changes to the method. Settle them, and tune every competitor as carefully, before any judged run.
 
