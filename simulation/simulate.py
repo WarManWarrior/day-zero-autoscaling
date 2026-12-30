@@ -1,0 +1,322 @@
+"""SIMULATION, not evidence. Replays traffic against an autoscaler's decisions, to choose settings before spending cluster time.
+
+  python3 simulation/simulate.py check       replay the shop's real runs and compare with what the cluster did
+  python3 simulation/simulate.py held-out    the comparison fixed in simulation/README.md; writes held-out.json
+  python3 simulation/simulate.py rules       one shortage is enough, against weighted averages and against reacting to slow requests
+  python3 simulation/simulate.py learning    not simulated: tests cost learning on CPU readings saved in the pilot's real runs
+
+Our method is the real code from pilot/controllers/day_zero.py. The cluster, the ordinary autoscaler and most applications are made up.
+"""
+import csv
+import json
+import math
+import random
+import statistics as st
+import sys
+from dataclasses import replace
+from datetime import datetime
+from multiprocessing import Pool
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "pilot/controllers"))
+from day_zero import CostLearner, DayZeroPolicy, ReplicaLimits, RouteCosts  # noqa: E402
+
+SHOP = ROOT / "shop/study"
+MAX_PODS, STEP, WINDOW = 8, 5.0, 600
+FILLS = (0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90)
+
+
+# --- one service -------------------------------------------------------------------------------------------------------------------
+def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None):
+    """series: [(second, {route: requests/s})]. Returns (CPU set aside in core-seconds, seconds in which work waits longer than `slow`
+    or memory runs out).
+    A new pod serves after `boot`; a removed one holds its CPU for `linger`; an overloaded pod gets less done; callers give up in the end."""
+    ready_at, leaving, waiting, held, late, was_late = [-1e9], [], 0.0, 0.0, 0.0, 0.0
+    for (t, rates), (t2, coming) in zip(series, series[1:]):
+        if watch is not None:
+            watch["slow"] = late > was_late
+        was_late = late
+        n = decide(t, rates, len(ready_at))
+        ready_at += [t + boot] * (n - len(ready_at))
+        if len(ready_at) > n:
+            ready_at.sort()
+            leaving += [t + linger] * (len(ready_at) - n)
+            ready_at = ready_at[:n]
+        memory = costs.pods_for_memory(coming, 1.0)             # more pods than are ready: they run out of memory
+        demand, h = costs.demand(coming), (t2 - t) / 5
+        for i in range(5):
+            u = t + i * h
+            leaving = [x for x in leaving if x > u]
+            ready = max(1, sum(x <= u for x in ready_at))
+            serving = ready * costs.pod_cores
+            if waiting > 0.3 * costs.pod_cores:
+                serving *= 0.8                      # on the laptop a full pod fell from 109 to 82 requests/s
+            waiting = max(0.0, waiting + (demand - serving) * h)
+            if 0 <= u < WINDOW:
+                held += (len(ready_at) + len(leaving)) * costs.pod_cores * h
+                late += h * (waiting / serving > slow or memory > ready)
+            waiting = min(waiting, max(slow, 3.0) * serving)
+    return held, late
+
+
+# --- autoscalers -------------------------------------------------------------------------------------------------------------------
+def before_fix(costs, fill=0.75, forecast=True):
+    p = DayZeroPolicy(costs, fill=fill, forecast=forecast, chance=2.0, limits=ReplicaLimits(n_max=MAX_PODS))
+    return lambda t, r, n: p.decide(t, r, n)["pods"]
+
+
+def steady(costs, **settings):
+    p = DayZeroPolicy.steady(costs, limits=ReplicaLimits(n_max=MAX_PODS), **settings)
+    return lambda t, r, n: p.decide(t, r, n)["pods"]
+
+
+def steady_no_forecast(costs, **settings):
+    return steady(costs, forecast=False, **settings)
+
+
+def on_rate(costs, fill=0.75):
+    """An HPA on request rate with a perfect idea of what the average request costs, averaged over 15 s."""
+    limits, past = ReplicaLimits(n_max=MAX_PODS), []
+
+    def decide(t, rates, n):
+        past.append(costs.demand(rates))
+        return limits.settle(t, st.mean(past[-3:]) / (costs.pod_cores * fill), n)
+    return decide
+
+
+ARMS = {"on_rate": on_rate, "before_fix": before_fix, "steady": steady, "steady_no_forecast": steady_no_forecast}
+
+
+# --- applications and traffic -----------------------------------------------------------------------------------------------------
+def poisson(rng, mean):
+    if mean > 60:
+        return max(0, round(rng.gauss(mean, math.sqrt(mean))))
+    k, p, stop = 0, rng.random(), math.exp(-mean)
+    while p > stop:
+        k, p = k + 1, p * rng.random()
+    return k
+
+
+def application(rng):
+    """({action: share}, costs of each service): 4-14 actions, some rare and up to 1,000 times heavier than others, in 3-10 services."""
+    n = rng.randint(4, 14)
+    weight = [rng.paretovariate(0.8) for _ in range(n)]
+    share = {f"r_{i}": w / sum(weight) for i, w in enumerate(weight)}
+    services = []
+    for _ in range(rng.randint(3, 10)):
+        cost = {a: 10 ** rng.uniform(-3.3, 0) for a in rng.sample(sorted(share), rng.randint(1, n))}
+        pod, busy = rng.choice([0.2, 0.25, 0.5, 1.0]), rng.choice([0.3, 0.8, 1.5, 2.5, 4.0])       # busy pods at 200 requests/s
+        scale = busy * pod / sum(200 * share[a] * c for a, c in cost.items())
+        services.append(RouteCosts({a: min(3.0, cost[a] * scale) if a in cost else 1e-9 for a in share}, pod, rng.uniform(4, 40)))
+    return share, services
+
+
+def traffic(rng, share, knots):
+    """600 users at the pattern's peak, each asking for something every 3 s."""
+    none = dict.fromkeys(share, 0.0)
+    return [(-10.0, none), (-5.0, none)] + [
+        (float(t1), {a: poisson(rng, (u0 + u1) / 2 / 3 * STEP * s) / STEP for a, s in share.items()})
+        for (_, u0), (t1, u1) in zip(knots, knots[1:])]
+
+
+def made_up(patterns, seed, each):
+    """[[(costs, series, slow)] for each application and pattern]"""
+    rng, out = random.Random(seed), []
+    for knots in patterns:
+        for _ in range(each):
+            share, services = application(rng)
+            series = traffic(rng, share, knots)
+            out.append([(c, series, max(1.0, 2.5 * max(c.cpu_seconds.values()) / c.pod_cores)) for c in services])
+    return out
+
+
+def shop_runs(arm):
+    """[(pattern, [(service, costs, series as logged, pods as decided)])] from the shop's real runs."""
+    costs, out = json.loads((SHOP / "costs.json").read_text()), []
+    for pattern in range(1, 6):
+        folder = SHOP / f"runs/{arm}/{pattern}"
+        began, rows = float((folder / "start.txt").read_text()), {s: [] for s in costs}
+        for line in (folder / "scaler.log").read_text().splitlines():
+            x = json.loads(line) if line.startswith("{") else {}
+            if x.get("event") == "decision":
+                rows[x["service"]].append((x["time"] - began, x["rates"], x["pods"]))
+        out.append((pattern, [(s, RouteCosts(c["cpu_seconds"], c["pod_cores"], c["startup_seconds"]), [r[:2] for r in rows[s]],
+                               [r[2] for r in rows[s]]) for s, c in costs.items()]))
+    return out
+
+
+def total(case, arm, settings):
+    """Mean (CPU, late) per application, all services added up."""
+    each = []
+    for services in case:
+        got = [run(series, c, ARMS[arm](c, **settings), c.startup_seconds + 1, slow) for c, series, slow in services]
+        each.append((sum(g[0] for g in got), sum(g[1] for g in got)))
+    return [st.mean(x) for x in zip(*each)]
+
+
+# --- commands ---------------------------------------------------------------------------------------------------------------------
+def check():
+    sys.path[:0] = [str(ROOT / "shop"), str(SHOP)]
+    import shop_study
+    for arm, fill, forecast in (("ours", 0.75, True), ("reactive_costs", 0.65, False)):
+        for pattern, services in shop_runs(arm):
+            cpu = sum(run(series, c, before_fix(c, fill, forecast), c.startup_seconds + 1)[0] for _, c, series, _ in services)
+            real = shop_study.score(SHOP / f"runs/{arm}/{pattern}")[1]
+            print(f"{arm} pattern {pattern}: simulated {cpu:.0f} core-s, real {real:.0f} ({cpu / real - 1:+.1%})")
+
+
+def job(args):
+    name, seed, patterns, each, arm, settings = args
+    case = made_up(patterns, seed, each) if patterns else [
+        [(c, series, 5.0 if s in ("photos", "reports") else 1.0) for s, c, series, _ in services]
+        for source in ("ours", "reactive_costs") for _, services in shop_runs(source)]
+    return name, arm, settings, total(case, arm, settings)
+
+
+def compare(sets, out):
+    jobs = [(name, seed, patterns, each, arm, {"fill": f}) for name, (seed, patterns, each) in sets.items() for arm in ARMS for f in FILLS]
+    with Pool() as pool:
+        rows = pool.map(job, jobs, chunksize=1)
+    out.write_text(json.dumps([{"set": n, "arm": a, **s, "cpu": round(r[0], 1), "late": round(r[1], 2)} for n, a, s, r in rows], indent=1))
+    for name in sets:
+        print(name)
+        for arm in ARMS:
+            print(f"  {arm:19}", "  ".join(f"{s['fill']:.2f}: {r[0]:.0f}/{r[1]:.0f}" for n, a, s, r in rows if (n, a) == (name, arm)))
+
+
+def late_at(rows, name, arm, cpu):
+    """Seconds late at this much CPU, on a straight line between the two nearest fill targets."""
+    line = sorted((r["cpu"], r["late"]) for r in rows if (r["set"], r["arm"]) == (name, arm))
+    for (c0, l0), (c1, l1) in zip(line, line[1:]):
+        if c0 <= cpu <= c1:
+            return l0 + (l1 - l0) * (cpu - c0) / (c1 - c0)
+    return None
+
+
+def judge(rows):
+    for name in dict.fromkeys(r["set"] for r in rows):
+        ours = next(r for r in rows if (r["set"], r["arm"], r["fill"]) == (name, "steady", 0.85))
+        rate = next(r for r in rows if (r["set"], r["arm"], r["fill"]) == (name, "on_rate", 0.75))
+        was = next(r for r in rows if (r["set"], r["arm"], r["fill"]) == (name, "before_fix", 0.75))
+        off, same = late_at(rows, name, "steady_no_forecast", ours["cpu"]), late_at(rows, name, "on_rate", ours["cpu"])
+        ok = ours["late"] <= 0.7 * rate["late"] and ours["cpu"] <= 1.1 * rate["cpu"]
+        print(f"{name}: {'PASS' if ok else 'FAIL'}: late {ours['late']:.1f} s against {rate['late']:.1f} ({ours['late'] / rate['late'] - 1:+.0%}), "
+              f"CPU {ours['cpu'] / rate['cpu'] - 1:+.1%} (before the fix {was['cpu'] / rate['cpu'] - 1:+.1%}, late {was['late']:.1f} s)")
+        for what, x in (("no forecast", off), ("rate autoscaler", same)):
+            print(f"  at the same CPU, {what}: " + ("out of range" if x is None else f"{x:.1f} s late; ours {ours['late'] / x - 1:+.0%}"))
+
+
+def learning():
+    """Predict the CPU of the pilot's real launch runs from the costs measured beforehand, and from costs learned as the run goes on."""
+    out = []
+    for folder in sorted((ROOT / "pilot/runs/launch").glob("*/[1-5]")):
+        costs, answered, use = RouteCosts.load(ROOT / "pilot/costs/v1.json"), {}, {}
+        for s in json.loads((folder / "haproxy_backend_http_responses_total.json").read_text())["data"]["result"]:
+            if s["metric"]["code"] == "2xx" and s["metric"]["proxy"].startswith("r_"):
+                for t, v in s["values"]:
+                    answered.setdefault(t, {})[s["metric"]["proxy"]] = float(v)
+        for r in csv.DictReader((folder / "cpu.csv").open()):
+            use.setdefault(r["pod"], {})[datetime.fromisoformat(r["reading_time"].replace("Z", "+00:00")).timestamp()] = float(r["cores"])
+        ready = [(float(r["epoch"]), int(r["ready_v1"])) for r in csv.DictReader((folder / "pods.csv").open())]
+        learner, seen = CostLearner(), []
+        learn = learner.learn
+
+        def noted(rates, used, pods, c):
+            if used < learner.full * pods * c.pod_cores and c.demand(rates) > 0.05 * c.pod_cores:
+                seen.append((abs(c.demand(rates) / used - 1), abs(learner.apply(c).demand(rates) / used - 1)))
+            learn(rates, used, pods, c)
+        learner.learn = noted
+        for t in sorted(answered):
+            n = next((k for e, k in reversed(ready) if e <= t), 0)
+            now = {p: max((x for x in v.items() if t - 60 < x[0] <= t - 1), default=None) for p, v in use.items()}
+            now = {p: v for p, v in now.items() if v}
+            names = sorted(now, key=lambda p: min(use[p]))[:n]
+            pods = frozenset(names) if n and len(names) == n else frozenset()
+            learner.observe(t, pods, (str(max((v[0] for v in now.values()), default=0)), {p: v[1] for p, v in now.items()}), answered[t], costs)
+        later = seen[1:]
+        out.append([st.mean(x) for x in zip(*later)])
+        print(f"{folder.parent.name} {folder.name}: {len(later)} predictions, off by {out[-1][0]:.0%} as measured, {out[-1][1]:.0%} as learned; "
+              f"now x {', '.join(f'{r[2:]} {v:.2f}' for r, v in learner.times.items())}")
+    print(f"all {len(out)} runs: off by {st.mean(x[0] for x in out):.1%} as measured, {st.mean(x[1] for x in out):.1%} as learned")
+
+
+def patterns():
+    return {k: [x["knots"] for x in v] for k, v in json.loads((HERE / "patterns.json").read_text()).items()}
+
+
+def with_memory(case, seed):
+    """Give every service a memory cost, so that at the same traffic it needs from a fifth to three times as many pods for memory as for CPU."""
+    rng = random.Random(seed)
+    out = []
+    for services in case:
+        row = []
+        for c, series, slow in services:
+            times = 10 ** rng.uniform(-0.7, 0.5)
+            row.append((replace(c, pod_memory_mb=100.0, memory_mb_seconds={
+                r: x / c.pod_cores * 100 * times * rng.uniform(0.7, 1.3) for r, x in c.cpu_seconds.items()}), series, slow))
+        out.append(row)
+    return out
+
+
+def averaged(learn):
+    """CPU and memory weighted equally. With `learn`, each decision moves the weights a little towards the scarcer one."""
+    class Weighted(DayZeroPolicy):
+        weight = 0.5
+
+        def combine(self, cpu, memory):
+            if learn and max(cpu, memory) > 0:
+                self.weight += learn * ((cpu >= memory) - self.weight)
+            return self.weight * cpu + (1 - self.weight) * memory
+    return Weighted
+
+
+def rule(name):
+    kind = {"equal weights": averaged(0), "weights that adapt": averaged(0.05)}.get(name, DayZeroPolicy)
+
+    def make(costs, watch):
+        limits = ReplicaLimits(n_max=MAX_PODS)
+        p = kind.steady(replace(costs, pod_memory_mb=None) if name == "CPU only" else costs, limits=limits)
+
+        def decide(t, rates, n):
+            pods = p.decide(t, rates, n)["pods"]
+            if name == "scarcer one, and one more pod whenever requests are slow" and watch["slow"]:
+                pods = min(MAX_PODS, max(pods, n + 1))
+                limits._recent.append((t, pods))
+            return pods
+        return decide
+    return make
+
+
+def rules():
+    p = patterns()
+    for title, case in (("made-up apps, memory matters", with_memory(made_up(p["new"][:5], 4, 8), 5)), ("made-up apps, CPU only", made_up(p["new"][:5], 4, 8))):
+        print(title)
+        for name in ("scarcer one", "scarcer one, and one more pod whenever requests are slow",
+                     *(("CPU only", "equal weights", "weights that adapt") if "memory" in title else ())):
+            each = []
+            for services in case:
+                got = []
+                for c, series, slow in services:
+                    watch = {"slow": False}
+                    got.append(run(series, c, rule(name)(c, watch), c.startup_seconds + 1, slow, watch=watch))
+                each.append([sum(x) for x in zip(*got)])
+            cpu, late = (st.mean(x) for x in zip(*each))
+            print(f"  {name:57} {cpu:6.0f} core-s, {late:5.0f} s short")
+
+
+def held_out():
+    p = patterns()
+    compare({"new apps' traffic": (2, p["new"][5:], 5), "older apps' traffic": (3, p["old"], 4)}, HERE / "held-out.json")
+    judge(json.loads((HERE / "held-out.json").read_text()))
+
+
+def tuning():
+    p = patterns()
+    compare({"shop": (0, None, 0), "made-up apps": (1, p["new"][:5], 8)}, HERE / "tuning.json")
+    judge(json.loads((HERE / "tuning.json").read_text()))
+
+
+if __name__ == "__main__":
+    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules}[sys.argv[1]]()
