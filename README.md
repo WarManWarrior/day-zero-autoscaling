@@ -10,6 +10,9 @@ release it was short for 423 s, against 41.6 s. A second round to fix that is re
 
 **First launch on the 12-service shop:** with 600 users following real Azure patterns, our method had 11 s of poor service against 30 s for the best competitor, but set aside 21% more CPU where the rule allows 10%, and lost one of five patterns, so it **failed** too. See the [results](pilot/results/real-traffic-shop/README.md).
 
+**Since then (30 December):** the method has been changed to spend less CPU and to work with any application. That is tested on saved data and in
+simulation only, where it narrowly missed its CPU limit. See [the changes](docs/CPU_FIX.md) and [the second application](docs/SECOND_APP.md).
+
 ![Time short of capacity and CPU used, every pilot run](pilot/results/graphs/summary.png)
 
 ## What is here
@@ -24,6 +27,8 @@ release it was short for 423 s, against 41.6 s. A second round to fix that is re
 | [`docs/FINDINGS.md`](docs/FINDINGS.md) | What is known about CloudForge, including its weaknesses |
 | [`pilot/`](pilot/README.md) | The pilot: five autoscalers, test app, load, recorder, judging and graph scripts, with set-up steps |
 | [`shop/`](shop/README.md) | A 12-service online shop for the main study, with cheap, CPU-heavy and memory-heavy requests |
+| [`docs/CPU_FIX.md`](docs/CPU_FIX.md), [`simulation/`](simulation/README.md) | Less CPU, learned costs and memory, and the simulation behind the settings |
+| [`docs/SECOND_APP.md`](docs/SECOND_APP.md), [`second-app/`](second-app/train_ticket.py) | Train Ticket, the second application |
 | `docs/graphs/` | Graphs drawn from the saved runs. So far: the [load tests](docs/graphs/capacity.png) |
 | `prior/` | Earlier scripts: a day-zero simulation and a campaign rerun |
 

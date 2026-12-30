@@ -15,7 +15,7 @@ which behaves differently where a service has no history. This one:
 Two parts were added for the second round (docs/SECOND_ROUND.md), and without them it decides as it did in the pilot:
 costs that depend on the number of pods (``cpu_factor`` in the costs file) and ``--live-check``.
 
-Three more were added after the shop's first launch (docs/CPU_FIX.md), off unless asked for: ``--steady``, ``--learn-costs`` and memory
+Three more were added after the first launch with real traffic (docs/CPU_FIX.md), off unless asked for: ``--steady``, ``--learn-costs`` and memory
 (``memory`` in the costs file). Nothing here knows any application: what differs between them is in the costs file.
 """
 
@@ -43,6 +43,12 @@ def cores(quantity: str) -> float:
     if quantity[-1] in _UNITS:
         return float(quantity[:-1]) * _UNITS[quantity[-1]]
     return float(quantity)
+
+
+def megabytes(quantity: str) -> float:
+    """Kubernetes memory quantity to MB of 1024 x 1024 bytes: '51200Ki', '64Mi' or '1000000'."""
+    unit = {"Ki": 1 / 1024, "Mi": 1.0, "Gi": 1024.0}.get(quantity[-2:])
+    return float(quantity[:-2]) * unit if unit else float(quantity) / 2**20
 
 
 def _ready_at(pod):

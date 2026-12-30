@@ -124,6 +124,8 @@ a web search, so the comparison needs an "Ursa-style" autoscaler rebuilt from th
   targets and no view across services.
 
 ### Memory as well as CPU (decided by the owner, 27 December 2026)
+**Update, 30 December 2026:** the method can now do this ([how](CPU_FIX.md#memory)). It hasn't been run on a cluster.
+
 Our method will scale on memory as well as CPU. This is built only after the pilot has been judged; the pilot's method and runs
 stay CPU-only.
 
@@ -328,7 +330,13 @@ Found by a few searches, not a systematic review. Check every entry before citin
 ## Next steps
 Done: the pilot, which failed its rule ([results](RESULTS.md)). First launch passed; the costlier release failed as predicted.
 Done: the [first launch with real traffic patterns](REAL_TRAFFIC.md) on the shop. Best service of the methods in the rule, but failed on CPU ([results](../pilot/results/real-traffic-shop/README.md)).
-1. Run the [second round](SECOND_ROUND.md) once the owner sets a start time. Its rule and 5 pairs are confirmed and its code is ready.
-2. Make the method spend less CPU on rare, heavy requests (photos, reports, sign-ins), tune every autoscaler for the shop, and test there again
-   on new patterns.
-3. Settle the main study's method changes, workloads and deciding measures, then run it.
+Done, on saved data and in simulation only: [the CPU fix, cost learning and memory](CPU_FIX.md), and [the choice of a second application](SECOND_APP.md).
+
+The order agreed with the owner on 30 December 2026. Steps 2 to 4 use the laptop and wait for the owner's go-ahead:
+1. Prepare Train Ticket: Kubernetes set-up, load script, request costs. No laptop needed.
+2. Short trial runs on the shop and Train Ticket. They tune every autoscaler equally and are then thrown away. Ours runs with and without the
+   forecast at the same fill target.
+3. Fix the rule, settings and new traffic patterns in writing. The [second round](SECOND_ROUND.md) was designed before the CPU fix. The owner wants one
+   method for launches and releases, so decide here whether it tests the fixed method. Its success rule stays as confirmed.
+4. The long runs, including the costlier release that failed in the pilot.
+5. Settle the main study's method changes, workloads and deciding measures, then run it.

@@ -23,9 +23,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 KIT = HERE.parents[1] / "pilot"
-sys.path[:0] = [str(HERE.parent), str(KIT)]
+sys.path[:0] = [str(HERE.parent), str(KIT), str(KIT / "controllers")]
 import judge  # noqa: E402  (the pilot's limits and verdict)
 import manifests  # noqa: E402
+from day_zero import cores, megabytes  # noqa: E402
 
 ARMS, PATTERNS, USERS = ["ours", "reactive_costs", "hpa_rate", "hpa_cpu", "prophet"], [1, 2, 3, 4, 5], 600
 MAX_PODS, WINDOW, BIN = 8, 600, 5
@@ -238,7 +239,7 @@ def start(arm, out, costs):
         sh("docker", "run", "-d", "--name", "pilot-scaler", "--network", NETWORK, "--cpuset-cpus", SCALER_CPUS, "-v", f"{HERE}/.kube:/kube:ro",
            "-v", f"{out}:/out", "-v", f"{HERE}:/study:ro", "-v", f"{KIT}/controllers:/code:ro", "-e", "PYTHONPATH=/code", "-e", "PYTHONDONTWRITEBYTECODE=1",
            "pilot-controllers", "python", "/study/scaler.py", arm, "--costs", "/out/costs.json", "--max-pods", str(MAX_PODS),
-           "--metrics-url", f"http://{NODE}:30404/metrics")
+           "--metrics-url", f"http://{NODE}:30404/metrics", "--namespace", "shop", "--front-door", "r_storefront_")
 
 
 def record(path, stop):
@@ -255,6 +256,30 @@ def record(path, stop):
             except (subprocess.CalledProcessError, ValueError):
                 pass
             stop.wait(max(0, 1 - (time.time() - now)))
+
+
+def record_use(path, stop, every=5):
+    """CPU and memory each pod really uses, whenever the metrics API has a new reading (about every 15 s). Reported, never judged."""
+    seen = set()
+    with path.open("w", newline="") as f:
+        out = csv.writer(f)
+        out.writerow(["reading_time", "service", "pod", "cores", "memory_mb"])
+        while not stop.wait(every):
+            try:
+                items = json.loads(kubectl("get", "--raw", "/apis/metrics.k8s.io/v1beta1/namespaces/shop/pods"))["items"]
+            except (subprocess.CalledProcessError, ValueError):
+                continue
+            for row in use_rows(items):
+                if row[:3] not in seen:
+                    seen.add(row[:3])
+                    out.writerow(row)
+            f.flush()
+
+
+def use_rows(items):
+    return [(i["timestamp"], i["metadata"].get("labels", {}).get("app", ""), i["metadata"]["name"],
+             round(sum(cores(c["usage"]["cpu"]) for c in i["containers"]), 4),
+             round(sum(megabytes(c["usage"]["memory"]) for c in i["containers"]), 1)) for i in items]
 
 
 def tally(pods, service):
@@ -279,10 +304,12 @@ def one_run(out, arm, pattern):
                                  f"{Path('/proc/loadavg').read_text()}ARM={arm} PATTERN={pattern} USERS={USERS} MAX_PODS={MAX_PODS}\n")
     stop = threading.Event()
     recorder = threading.Thread(target=record, args=(out / "pods.csv", stop))
+    use = threading.Thread(target=record_use, args=(out / "use.csv", stop))
     try:
         start(arm, out, costs)
         time.sleep(60)                                  # as in the pilot: an idle minute, still without any traffic history
         recorder.start()
+        use.start()
         k6 = subprocess.run(
             ["docker", "run", "--rm", "--name", "pilot-k6", "--network", NETWORK, "--cpuset-cpus", LOAD_CPUS, "-v", f"{HERE.parent}/load.js:/load.js:ro",
              "-v", f"{out}:/out", "grafana/k6:2.4.0", "run", "--quiet", "--no-usage-report", "-e", f"URL=http://{NODE}:30080", "-e", "PATTERN=/out/pattern.json",
@@ -295,8 +322,9 @@ def one_run(out, arm, pattern):
             (out / "INVALID").write_text(f"k6 ended with code {k6.returncode}\n")
     finally:
         stop.set()
-        if recorder.is_alive():
-            recorder.join()
+        for t in (recorder, use):
+            if t.is_alive():
+                t.join()
         for name in ("hpa", "events", "pods"):
             (out / f"{name}.json").write_text(kubectl("-n", "shop", "get", name, "-o", "json", check=False))
         (out / "scaler.log").write_text(subprocess.run(["docker", "logs", "pilot-scaler"], capture_output=True, text=True, check=False).stdout)
