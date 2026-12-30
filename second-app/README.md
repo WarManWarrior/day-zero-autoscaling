@@ -8,6 +8,7 @@ unchanged. **No autoscaler has been compared on it.**
 | `load.js` | Passengers for k6, with fixed numbers or a real app's traffic pattern. The mix of actions is a draft |
 | `measure.py` | CPU of each action in every service. Writes `costs.json` |
 | `costs.json` | Measured in the cloud on 30 December 2026. Measure again on the machine the tests run on |
+| `fit.py` | Check with 600 passengers: does it stay up, and which mix of actions fits in memory? |
 | `train_ticket.py` | The same services with Docker alone, for a quick look |
 
 ```bash
