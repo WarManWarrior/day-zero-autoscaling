@@ -23,4 +23,5 @@ Read these before starting work:
 The pilot is finished and failed its rule: our method passed at first launch and failed after the costlier release
 (`docs/RESULTS.md`). The first launch on the shop with real traffic patterns is finished and failed on CPU
 (`pilot/results/real-traffic-shop/README.md`). Never change or re-run either to improve the verdict. The method has since been changed to
-spend less CPU (`docs/CPU_FIX.md`, simulation only). Next: prepare Train Ticket, then trial runs once the owner says so (`docs/PLAN.md`).
+spend less CPU (`docs/CPU_FIX.md`, simulation only). Train Ticket is ready in
+`second-app/`. Next: trial runs once the owner says so (`docs/PLAN.md`).

@@ -28,7 +28,7 @@ simulation only, where it narrowly missed its CPU limit. See [the changes](docs/
 | [`pilot/`](pilot/README.md) | The pilot: five autoscalers, test app, load, recorder, judging and graph scripts, with set-up steps |
 | [`shop/`](shop/README.md) | A 12-service online shop for the main study, with cheap, CPU-heavy and memory-heavy requests |
 | [`docs/CPU_FIX.md`](docs/CPU_FIX.md), [`simulation/`](simulation/README.md) | Less CPU, learned costs and memory, and the simulation behind the settings |
-| [`docs/SECOND_APP.md`](docs/SECOND_APP.md), [`second-app/`](second-app/train_ticket.py) | Train Ticket, the second application |
+| [`docs/SECOND_APP.md`](docs/SECOND_APP.md), [`second-app/`](second-app/README.md) | Train Ticket, the second application |
 | `docs/graphs/` | Graphs drawn from the saved runs. So far: the [load tests](docs/graphs/capacity.png) |
 | `prior/` | Earlier scripts: a day-zero simulation and a campaign rerun |
 
