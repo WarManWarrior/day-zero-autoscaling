@@ -33,7 +33,7 @@ from pathlib import Path
 
 _SESSIONS = re.compile(r'^haproxy_backend_sessions_total\{proxy="([^"]+)"\} (\S+)$', re.MULTILINE)
 _ANSWERED = re.compile(
-    r'^haproxy_backend_http_responses_total\{proxy="([^"]+)",code="2xx"\} (\S+)$', re.MULTILINE
+    r'^haproxy_backend_http_responses_total\{proxy="([^"]+)",code="[23]xx"\} (\S+)$', re.MULTILINE
 )
 _UNITS = {"n": 1e-9, "u": 1e-6, "m": 1e-3}
 
@@ -68,8 +68,12 @@ def parse_arrivals(text: str, prefix: str = "r_") -> dict[str, float]:
 
 
 def parse_answered(text: str, prefix: str = "r_") -> dict[str, float]:
-    """Requests each route has answered successfully so far."""
-    return {n: float(v) for n, v in _ANSWERED.findall(text) if n.startswith(prefix)}
+    """Requests each route has answered successfully so far. A redirect is an answer too: many forms end with one."""
+    out: dict[str, float] = {}
+    for n, v in _ANSWERED.findall(text):
+        if n.startswith(prefix):
+            out[n] = out.get(n, 0.0) + float(v)
+    return out
 
 
 @dataclass

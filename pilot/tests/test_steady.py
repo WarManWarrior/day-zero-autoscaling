@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
-from day_zero import CostLearner, DayZeroPolicy, ReplicaLimits, RouteCosts, megabytes
+from day_zero import CostLearner, DayZeroPolicy, ReplicaLimits, RouteCosts, megabytes, parse_answered
 
 COSTS = RouteCosts({"a": 0.01, "b": 0.05}, pod_cores=0.5, startup_seconds=10)
 
@@ -97,3 +97,8 @@ def test_policy_scales_on_learned_costs():
     policy = DayZeroPolicy.steady(COSTS, learner=CostLearner(), limits=ReplicaLimits())
     policy.learner.learn({"a": 50}, 1.0, 4, COSTS)
     assert policy.decide(0, {"a": 100}, 1)["demand_cores"] > 1.8
+
+
+def test_redirects_count_as_answers():
+    line = 'haproxy_backend_http_responses_total{proxy="r_a",code="%s"} %d\n'
+    assert parse_answered("".join(line % x for x in (("2xx", 3), ("3xx", 4), ("5xx", 9)))) == {"r_a": 7}
