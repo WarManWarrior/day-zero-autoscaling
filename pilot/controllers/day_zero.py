@@ -86,13 +86,13 @@ class ReplicaLimits:
     hold_seconds: float = 60.0
     _recent: list[tuple[float, int]] = field(default_factory=list)
 
-    def settle(self, now: float, pods_needed: float, current: int) -> int:
+    def settle(self, now: float, pods_needed: float, current: int, at_least: int = 0) -> int:
         """Turn a fractional need into a pod count.
 
         As in the HPA: ignore needs within the tolerance of the current count, and only
         remove pods once nothing in the hold period has asked for them.
         """
-        wanted = self.whole(pods_needed, current)
+        wanted = min(self.n_max, max(self.whole(pods_needed, current), at_least))
         self._recent = [(t, n) for t, n in self._recent if now - t < self.hold_seconds]
         self._recent.append((now, wanted))
         if wanted < current:
@@ -235,6 +235,32 @@ class LiveCheck:
 
 
 @dataclass
+class FullPods:
+    """Notice that every pod is working flat out, on average, over one reading of live CPU.
+
+    Demand counted at the front door misses this. Users who wait for a slow page ask for less, so while the pods are drowning the
+    count falls and pods would even be removed (seen in the trial runs, docs/TRIALS.md).
+    """
+
+    full: float = 0.95
+    settle_seconds: float = 15.0    # a reading covers about 15 s, so it must begin after the pods became ready
+    _pods: frozenset[str] | None = field(default=None, init=False)
+    _since: float = field(default=0.0, init=False)
+    _seen: str = field(default="", init=False)
+
+    def observe(self, now: float, ready: frozenset[str], wanted: int, reading: tuple[str, dict[str, float]], pod_cores: float) -> bool:
+        """True once for each new reading with full pods. Never while pods are still starting or stopping."""
+        taken, use = reading
+        if not ready or len(ready) != wanted or ready != self._pods:
+            self._pods, self._since, self._seen = ready, now, taken
+            return False
+        if taken == self._seen or now - self._since < self.settle_seconds or not ready <= set(use):
+            return False
+        self._seen = taken
+        return sum(use[p] for p in ready) > self.full * len(ready) * pod_cores
+
+
+@dataclass
 class CostLearner:
     """Learn from live CPU what each route really costs, starting from the measured costs. Raises and lowers them.
 
@@ -319,6 +345,7 @@ class DayZeroPolicy:
     limits: ReplicaLimits = field(default_factory=ReplicaLimits)
     check: LiveCheck | None = None
     learner: CostLearner | None = None
+    relief: FullPods | None = None      # one more pod, kept for the hold time, when all pods are full
     # The next four are the CPU fix (docs/CPU_FIX.md). As they stand here they change nothing; steady() sets them.
     trend_readings: int = 1         # compare this many readings with as many before them, not one with one
     damping_seconds: float = 0.0    # a rise is expected to fade this fast (0: to last through start-up)
@@ -378,7 +405,7 @@ class DayZeroPolicy:
         return self.costs.pods_for(demand * correction, self.fill, self.limits.n_max)
 
     def decide(
-        self, now: float, rates: dict[str, float], current: int, full: bool = False
+        self, now: float, rates: dict[str, float], current: int, full: bool = False, drowning: bool = False
     ) -> dict[str, float | int]:
         demand = self.prices.demand(rates)
         if self._last_rates is not None and now > self._last_time:
@@ -397,10 +424,11 @@ class DayZeroPolicy:
         memory = self.costs.pods_for_memory(rates, self.memory_fill)
         need = self.combine(self._need(demand), memory)
         soon = need if expected == demand else self.combine(self._need(expected), memory * expected / demand)
+        more = min(current + 1, self.limits.n_max) if drowning else 0
         if self.forecast_expires:
-            pods = max(self.limits.settle(now, need, current), self._ahead(now, soon, expected > demand, current))
+            pods = max(self.limits.settle(now, need, current, more), self._ahead(now, soon, expected > demand, current))
         else:
-            pods = self.limits.settle(now, soon, current)
+            pods = self.limits.settle(now, soon, current, more)
         if full and self._need(demand) > current:
             pods = max(pods, min(current + 1, self.limits.n_max))      # the 10% tolerance must not hide it
         decision: dict[str, float | int] = {"demand_cores": demand, "expected_cores": expected, "pods": pods}
@@ -408,6 +436,8 @@ class DayZeroPolicy:
             decision.update(memory_pods=memory)
         if self.learner:
             decision.update(times={r: round(x, 3) for r, x in self.learner.times.items()})
+        if self.relief:
+            decision.update(drowning=int(drowning))
         if self.check:
             decision.update(correction=self.check.correction, full=int(full))
         return decision
@@ -498,26 +528,28 @@ class DayZeroController:
             n for n, p in ready.items() if getattr(p.metadata, "deletion_timestamp", None) is None
         )
 
-    def _pods_full(self, now: float, page: str, current: int) -> bool:
-        """The live check, and learning costs. If CPU can't be read, scaling goes on without them."""
-        if self.policy.check is None and self.policy.learner is None:
-            return False
+    def _live(self, now: float, page: str, current: int) -> tuple[bool, bool]:
+        """(live check says full, relief says full), and learning costs. If CPU can't be read, scaling goes on without them."""
+        if self.policy.check is None and self.policy.learner is None and self.policy.relief is None:
+            return False, False
         try:
             items = self.metrics.list_namespaced_custom_object(  # type: ignore[attr-defined]
                 "metrics.k8s.io", "v1beta1", self.namespace, "pods", label_selector=self.label_selector
             )["items"]
             if not items:
-                return False
+                return False, False
             use = {i["metadata"]["name"]: sum(cores(c["usage"]["cpu"]) for c in i["containers"]) for i in items}
             reading = (max(i["timestamp"] for i in items), use)
             if self.policy.learner:
                 self.policy.learner.observe(now, self._ready, reading, parse_answered(page), self.policy.costs)
-            return self.policy.check is not None and self.policy.check.observe(
+            full = self.policy.check is not None and self.policy.check.observe(
                 now, self._ready, current, reading, parse_answered(page), self.policy.costs
             )
+            relief = self.policy.relief
+            return full, relief is not None and relief.observe(now, self._ready, current, reading, self.policy.costs.pod_cores)
         except Exception as exc:
             self.log("check_error", error=f"{type(exc).__name__}: {exc}")
-            return False
+            return False, False
 
     def tick(self) -> int | None:
         """Read, decide and scale once. Returns the new pod count if it changed."""
@@ -539,7 +571,7 @@ class DayZeroController:
             self.deployment, self.namespace
         ).spec
         current = int(spec.replicas if spec.replicas is not None else 1)
-        decision = self.policy.decide(now, rates, current, self._pods_full(now, page, current))
+        decision = self.policy.decide(now, rates, current, *self._live(now, page, current))
         changed = decision["pods"] != current
         if changed:
             self.apps.patch_namespaced_deployment_scale(  # type: ignore[attr-defined]

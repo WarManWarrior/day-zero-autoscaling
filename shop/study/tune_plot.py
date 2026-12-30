@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 OUT, TICKETS = study.KIT / "results/shop-tuning-trials", study.KIT / "results/train-ticket-check"
 NAMES = {"steady": "Ours", "steady_reactive": "Ours, no forecast", "hpa_rate": "Kubernetes, request rate", "hpa_cpu": "Kubernetes, CPU",
-         "prophet": "Prophet", "ours": "Ours before the CPU fix"}
+         "prophet": "Prophet", "relief": "Ours + relief", "relief_reactive": "Ours + relief, no forecast", "ours": "Ours before the CPU fix"}
 SHOP = "Application: e-commerce shop (12 services), up to 600 users, Azure traffic patterns 6 and 7, first launch.  TRIAL RUNS, NOT RESULTS"
 POOR, CPU = f"Seconds of poor service, of {study.WINDOW}", "CPU set aside (core-seconds)"
 MARKS = "o", "D"

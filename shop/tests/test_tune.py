@@ -80,3 +80,10 @@ def test_two_failures_settle_a_run(place, monkeypatch):
     monkeypatch.setattr(tune.time, "time", lambda: next(clock))
     assert tune.do(tune.first_jobs()[0], math.inf)
     assert len(list((place / "discarded").iterdir())) == 2
+
+
+def test_added_runs_mirror_the_first_plan():
+    jobs = tune.added_jobs()
+    assert len(jobs) == len(set(jobs)) == 12 and not set(jobs) & set(tune.first_jobs())
+    assert {j[1] for j in jobs} == set(tune.GRID["steady"]) and {j[2] for j in jobs} == set(tune.PATTERNS)
+    assert tune.choose(found("relief", {0.75: (5, 0, 1.3), 0.85: (30, 0, 1.2)}), "relief") is None

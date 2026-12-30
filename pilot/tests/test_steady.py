@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
-from day_zero import CostLearner, DayZeroPolicy, ReplicaLimits, RouteCosts, megabytes, parse_answered
+from day_zero import CostLearner, DayZeroPolicy, FullPods, ReplicaLimits, RouteCosts, megabytes, parse_answered
 
 COSTS = RouteCosts({"a": 0.01, "b": 0.05}, pod_cores=0.5, startup_seconds=10)
 
@@ -102,3 +102,30 @@ def test_policy_scales_on_learned_costs():
 def test_redirects_count_as_answers():
     line = 'haproxy_backend_http_responses_total{proxy="r_a",code="%s"} %d\n'
     assert parse_answered("".join(line % x for x in (("2xx", 3), ("3xx", 4), ("5xx", 9)))) == {"r_a": 7}
+
+
+def test_full_pods_get_help_even_when_the_count_falls():
+    """Users who wait ask for less: the count says one pod is enough, or one too many, while the pods are at their limit."""
+    relief = FullPods()
+    pods, full = frozenset({"a", "b"}), {"a": 0.5, "b": 0.49}
+    assert not relief.observe(0, pods, 2, ("t0", full), 0.5)               # just became ready
+    assert not relief.observe(10, pods, 2, ("t1", full), 0.5)              # this reading covers their start
+    assert relief.observe(20, pods, 2, ("t2", full), 0.5)
+    assert not relief.observe(25, pods, 2, ("t2", full), 0.5)              # the same reading
+    assert not relief.observe(35, pods, 2, ("t3", {"a": 0.5, "b": 0.3}), 0.5)
+    assert not relief.observe(50, pods, 3, ("t4", full), 0.5)              # help is on its way
+
+    costs = RouteCosts({"r": 0.01}, pod_cores=0.5, startup_seconds=8)
+    policy = DayZeroPolicy.steady(costs, relief=relief)
+    assert policy.decide(0, {"r": 20}, 1)["pods"] == 1
+    assert policy.decide(5, {"r": 20}, 1, drowning=True)["pods"] == 2
+    assert policy.decide(20, {"r": 20}, 2)["pods"] == 2                    # kept for three start-ups
+    assert policy.decide(40, {"r": 20}, 2)["pods"] == 1
+    policy.limits.n_max = 2
+    assert policy.decide(45, {"r": 20}, 2, drowning=True)["pods"] == 2     # never above the most allowed
+
+
+def test_relief_has_no_effect_until_asked_for():
+    costs = RouteCosts({"r": 0.01}, pod_cores=0.5, startup_seconds=8)
+    assert DayZeroPolicy.steady(costs).relief is None
+    assert "drowning" not in DayZeroPolicy.steady(costs).decide(0, {"r": 20}, 1)
