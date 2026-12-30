@@ -176,7 +176,7 @@ sandbox needs cgroup v2 and a Linux Docker engine; it refuses Docker Desktop's W
 
 ## What comes next
 `docs/PLAN.md` has the full version of each step.
-1. Prepare Train Ticket and, when the owner says so, do short trial runs of the changed method on both applications.
+1. When the owner says so, short trial runs of the changed method on the shop and on Train Ticket (`second-app/README.md`).
 2. A separately reported second round: costs measured with several pods running together, and a check against live CPU. Its rule,
    seeds and settings are in `docs/SECOND_ROUND.md`, and `pilot/round2.py` runs it.
 3. Extend the method to several services and to memory. `shop/study/` runs one copy of the pilot's autoscaler per service of the

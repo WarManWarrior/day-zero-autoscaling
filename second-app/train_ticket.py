@@ -1,4 +1,4 @@
-"""Try the second application, Train Ticket, on one Docker machine. No Kubernetes and no autoscaler yet.
+"""Try the second application, Train Ticket, on one Docker machine. No Kubernetes: that is manifests.py, load.js and measure.py.
 
   python3 train_ticket.py up         start the 28 services a passenger needs, with MySQL, Nacos and RabbitMQ (about 4 minutes, 8 GB)
   python3 train_ticket.py journey    log in, search, book, pay and cancel once
@@ -52,8 +52,9 @@ def down():
 
 
 class Passenger:
-    def __init__(self):
-        self.base = "http://" + docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", "ts-gateway-service") + ":18888/api/v1/"
+    def __init__(self, door=None):
+        door = door or "http://" + docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", "ts-gateway-service") + ":18888"
+        self.base = door + "/api/v1/"
         self.headers = {"Content-Type": "application/json"}
         user = self.call(*self.login())["data"]
         self.headers["Authorization"] = "Bearer " + user["token"]
