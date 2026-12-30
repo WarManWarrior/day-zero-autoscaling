@@ -34,9 +34,10 @@ def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None):
     or memory runs out).
     A new pod serves after `boot`; a removed one holds its CPU for `linger`; an overloaded pod gets less done; callers give up in the end."""
     ready_at, leaving, waiting, held, late, was_late = [-1e9], [], 0.0, 0.0, 0.0, 0.0
+    busy = []                                               # share of the ready pods' CPU in use, each second
     for (t, rates), (t2, coming) in zip(series, series[1:]):
         if watch is not None:
-            watch["slow"] = late > was_late
+            watch["slow"], watch["use"] = late > was_late, st.mean(busy[-15:] or [0])
         was_late = late
         n = decide(t, rates, len(ready_at))
         ready_at += [t + boot] * (n - len(ready_at))
@@ -53,6 +54,7 @@ def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None):
             serving = ready * costs.pod_cores
             if waiting > 0.3 * costs.pod_cores:
                 serving *= 0.8                      # on the laptop a full pod fell from 109 to 82 requests/s
+            busy.append(min(1.0, (waiting / h + demand) / serving))
             waiting = max(0.0, waiting + (demand - serving) * h)
             if 0 <= u < WINDOW:
                 held += (len(ready_at) + len(leaving)) * costs.pod_cores * h
@@ -280,7 +282,9 @@ def rule(name):
         p = kind.steady(replace(costs, pod_memory_mb=None) if name == "CPU only" else costs, limits=limits)
 
         def decide(t, rates, n):
-            pods = p.decide(t, rates, n)["pods"]
+            # As on the cluster, a new reading of the pods' CPU comes every 15 s.
+            drowning = name == "scarcer one, and one more pod when all pods are full" and round(t) % 15 == 0 and watch["use"] > 0.95
+            pods = p.decide(t, rates, n, drowning=drowning)["pods"]
             if name == "scarcer one, and one more pod whenever requests are slow" and watch["slow"]:
                 pods = min(MAX_PODS, max(pods, n + 1))
                 limits._recent.append((t, pods))
@@ -293,13 +297,14 @@ def rules():
     p = patterns()
     for title, case in (("made-up apps, memory matters", with_memory(made_up(p["new"][:5], 4, 8), 5)), ("made-up apps, CPU only", made_up(p["new"][:5], 4, 8))):
         print(title)
-        for name in ("scarcer one", "scarcer one, and one more pod whenever requests are slow",
+        for name in ("scarcer one", "scarcer one, and one more pod when all pods are full",
+                     "scarcer one, and one more pod whenever requests are slow",
                      *(("CPU only", "equal weights", "weights that adapt") if "memory" in title else ())):
             each = []
             for services in case:
                 got = []
                 for c, series, slow in services:
-                    watch = {"slow": False}
+                    watch = {"slow": False, "use": 0.0}
                     got.append(run(series, c, rule(name)(c, watch), c.startup_seconds + 1, slow, watch=watch))
                 each.append([sum(x) for x in zip(*got)])
             cpu, late = (st.mean(x) for x in zip(*each))

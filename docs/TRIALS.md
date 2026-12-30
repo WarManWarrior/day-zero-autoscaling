@@ -54,3 +54,31 @@ python3 tune.py report
 ```
 Raw data: `shop/study/trials/tuning/<autoscaler>-<setting>-pattern-<n>/`, with commit, setting, time and machine in `env.txt`. Failed or interrupted attempts
 are in `discarded/`. The write-up and graphs go to `pilot/results/shop-tuning-trials/`. Each graph names the application and says that it shows trials.
+
+## Change after the first six trials (31 December 2026, about 01:00 IST)
+Written while the first plan was still running, and after seeing its first six runs. The first plan, its rule and its runs stay as they are.
+
+**What we saw on the shop, pattern 6:** the CPU fix saved CPU but gave poor service in two of its three runs.
+
+| Run | Poor service (s) | CPU (core-s) |
+| --- | --- | --- |
+| Ours before the CPU fix, 75% | 15 | 4,688 |
+| Ours, 75% | 30 | 3,763 |
+| Ours, 85% | 175 | 3,370 |
+| Ours without the forecast, 95% | 150 | 3,112 |
+
+**Why:** in both bad runs the storefront's only pod was completely full for about 100 seconds. Users waiting for slow pages asked for less, so the count at the
+front door fell, and our method concluded that one pod was enough. In one run it even removed the second pod. The CPU readings showed the full pod all along,
+but the method used them only to learn costs. It's the same blind spot that failed the pilot's release test. The second round's live check was meant for that, and we
+had left it out of the CPU fix.
+
+**The change (`relief`):** when a live CPU reading shows all of a service's pods more than 95% full, add one pod and keep it for the usual hold time. The rule is the same for
+every application. Before writing it we checked the readings of the six runs: in ours it would have fired only for the storefront in the two bad runs.
+In simulation on made-up applications it cut the time short by 20% for 6% more CPU. It hasn't run on a cluster.
+
+**Added trials:** `relief` and `relief_reactive` (without the forecast), at 75%, 85% and 95% on patterns 6 and 7: 12 runs, about 2 hours 40 minutes, after the first plan is finished
+(`python3 tune.py run --added`). The same rule chooses their setting. If `relief` does better than `steady`, it becomes the method for the judged runs.
+
+**To disclose with any later result:** our method was changed after seeing trials on these patterns and gets more trial runs than each competitor. That is one
+more reason to judge only on patterns that nobody has tuned on. Runs 1 to 3 of the first plan were also disturbed: Windows was short of memory during runs 1 and 2, and its own
+background work took CPU in run 3. They stay in the tuning and are repeated afterwards as a check. If a repeat would change a choice, that choice is reported as unsettled.

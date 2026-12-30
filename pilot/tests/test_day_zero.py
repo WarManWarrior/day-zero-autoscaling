@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
 from day_zero import (
     DayZeroController,
-    DayZeroPolicy,
+    DayZeroPolicy, FullPods,
     ReplicaLimits,
     RouteCosts,
     parse_arrivals,
@@ -175,3 +175,20 @@ def test_rejects_costs_that_are_not_positive(rig) -> None:
     rig.write(0.0)
     with pytest.raises(ValueError, match="positive"):
         rig.step(0)
+
+
+def test_relief_reads_live_cpu_through_the_controller(rig) -> None:
+    """The count asks for one pod, the live reading shows it full: one more, and no errors on the way."""
+    n, use = [0], {"first": "499m"}
+
+    class Metrics:
+        def list_namespaced_custom_object(self, *a, **k):
+            n[0] += 1
+            return {"items": [{"metadata": {"name": p}, "timestamp": str(n[0]), "containers": [{"usage": {"cpu": c}}]} for p, c in use.items()]}
+
+    errors = []
+    rig.controller.metrics, rig.controller.policy.relief = Metrics(), FullPods()
+    rig.controller.log = lambda event, **d: errors.append(d) if "error" in event else None
+    rig.cluster.add_pod("first", 1.0)
+    changes = [rig.step(500) for _ in range(8)]
+    assert 2 in changes and changes.index(2) >= 4 and not errors          # not before the pod had been ready for 15 s

@@ -36,6 +36,7 @@ On the pilot's real CPU readings the measured costs were 30% off, and the learne
 - It learns only while the same pods have been ready for 50 s, so not during the first rise, when it would matter most.
 - Routes whose shares never change can't be told apart. The total is still right.
 - Completely full pods can't show that a cost is higher than expected. The second round's live check covers that case.
+  **Update, 31 December:** the first trials on the shop showed that leaving it out was a mistake: a full storefront pod went unnoticed for 100 s. [What changed](TRIALS.md#change-after-the-first-six-trials-31-december-2026-about-0100-ist).
 
 ## Memory
 The costs file can now hold how much memory each request takes and for how long. Pods needed for memory = rate x memory x time held / the memory

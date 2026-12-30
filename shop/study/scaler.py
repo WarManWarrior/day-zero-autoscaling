@@ -9,6 +9,7 @@ Both use the pilot's code from pilot/controllers. What differs from the pilot:
   five seconds jump around. On the pilot's own logs this changes no decision. Everything else about how it decides is the pilot's.
 - steady, steady_reactive: ours after the CPU fix (docs/CPU_FIX.md), learning costs from live CPU, with and without the forecast. Not yet run
   on a cluster. Their fill target still has to be tuned there.
+- relief, relief_reactive: steady, plus one more pod whenever all pods are full (docs/TRIALS.md).
 - prophet: this service's CPU use, and its own CPU limit.
 """
 import argparse
@@ -21,12 +22,12 @@ import threading
 import time
 from pathlib import Path
 
-from day_zero import CostLearner, DayZeroController, DayZeroPolicy, ReplicaLimits, RouteCosts, cores
+from day_zero import CostLearner, DayZeroController, DayZeroPolicy, FullPods, ReplicaLimits, RouteCosts, cores
 from prophet_scaler import POD_CORES, ProphetPolicy
 
 INTERVAL = 5.0
 SETTINGS = {"ours": {"fill": 0.75, "forecast": True, "chance": 2.0}, "reactive_costs": {"fill": 0.65, "forecast": False}}      # the pilot's
-STEADY = {"steady": {}, "steady_reactive": {"forecast": False}}
+STEADY = {"steady": {}, "steady_reactive": {"forecast": False}, "relief": {}, "relief_reactive": {"forecast": False}}
 HORIZON, TARGET = 15, 0.70
 
 
@@ -45,7 +46,8 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
     path.write_text(json.dumps(costs))
     loaded, limits = RouteCosts.load(path), ReplicaLimits(n_max=a.max_pods)
     if arm in STEADY:
-        policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(), **{**STEADY[arm], **chosen})
+        policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(), relief=FullPods() if arm.startswith("relief") else None,
+                                      **{**STEADY[arm], **chosen})
     else:
         policy = DayZeroPolicy(loaded, limits=limits, **{**SETTINGS[arm], **chosen})
     controller = DayZeroController(
