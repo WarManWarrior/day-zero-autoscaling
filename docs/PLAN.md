@@ -332,9 +332,9 @@ Done: the pilot, which failed its rule ([results](RESULTS.md)). First launch pas
 Done: the [first launch with real traffic patterns](REAL_TRAFFIC.md) on the shop. Best service of the methods in the rule, but failed on CPU ([results](../pilot/results/real-traffic-shop/README.md)).
 Done, on saved data and in simulation only: [the CPU fix, cost learning and memory](CPU_FIX.md), and [the choice of a second application](SECOND_APP.md).
 
-The order agreed with the owner on 30 December 2026. Steps 2 to 4 use the laptop and wait for the owner's go-ahead:
+The order agreed with the owner on 30 December 2026. Steps 3 to 5 wait for the owner's go-ahead:
 1. Done in the cloud: Train Ticket prepared, with its Kubernetes set-up, load script and request costs.
-2. Short trial runs on the shop and Train Ticket. They tune every autoscaler equally and are then thrown away. Ours runs with and without the
+2. **Approved for the night of 30 December 2026** ([plan and rule](TRIALS.md)): short trial runs on the shop and Train Ticket. They tune every autoscaler equally and are then thrown away. Ours runs with and without the
    forecast at the same fill target.
 3. Fix the rule, settings and new traffic patterns in writing. The [second round](SECOND_ROUND.md) was designed before the CPU fix. The owner wants one
    method for launches and releases, so decide here whether it tests the fixed method. Its success rule stays as confirmed.

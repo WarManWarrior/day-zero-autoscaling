@@ -183,20 +183,21 @@ def correct(costs, factor):
             "cpu_per_own_request": costs["cpu_per_own_request"] * factor, "loaded_factor": round(factor, 3)}
 
 
-def rate_target(costs):
+def rate_target(costs, share=HPA_RATE):
     """Requests/s one pod may get: the pilot's 75% of what a pod carries, worked out from the measured costs."""
-    return HPA_RATE * costs["pod_cores"] / costs["cpu_per_own_request"]
+    return share * costs["pod_cores"] / costs["cpu_per_own_request"]
 
 
-def scalers(arm, costs):
-    """The Kubernetes objects of the two ordinary autoscalers, one per service, with the pilot's behaviour."""
+def scalers(arm, costs, share=None):
+    """The Kubernetes objects of the two ordinary autoscalers, one per service, with the pilot's behaviour. `share`: another target than the pilot's."""
+    share = share or {"hpa_cpu": HPA_CPU, "hpa_rate": HPA_RATE}[arm]
     behaviour = {"scaleUp": {"stabilizationWindowSeconds": 0, "policies": [{"type": "Pods", "value": 12, "periodSeconds": 5}]},
                  "scaleDown": {"stabilizationWindowSeconds": 60, "policies": [{"type": "Percent", "value": 100, "periodSeconds": 5}]}}
     for s, c in costs.items():
         meta, ref = {"name": s, "namespace": "shop"}, {"apiVersion": "apps/v1", "kind": "Deployment", "name": s}
         if arm == "hpa_cpu":
             # An amount, not a percentage: percentages are of the CPU a pod requests, which is set low here (see deploy).
-            target = {"type": "AverageValue", "averageValue": f"{round(1000 * HPA_CPU * c['pod_cores'])}m"}
+            target = {"type": "AverageValue", "averageValue": f"{round(1000 * share * c['pod_cores'])}m"}
             yield {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler", "metadata": meta, "spec": {
                 "scaleTargetRef": ref, "minReplicas": 1, "maxReplicas": MAX_PODS, "behavior": behaviour,
                 "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": target}}]}}
@@ -205,7 +206,7 @@ def scalers(arm, costs):
                 "scaleTargetRef": {"name": s}, "minReplicaCount": 1, "maxReplicaCount": MAX_PODS, "pollingInterval": 5,
                 "advanced": {"horizontalPodAutoscalerConfig": {"behavior": behaviour}},
                 "triggers": [{"type": "prometheus", "metricType": "AverageValue", "metadata": {
-                    "serverAddress": "http://prometheus.shop.svc.cluster.local:9090", "threshold": f"{rate_target(c):.3f}",
+                    "serverAddress": "http://prometheus.shop.svc.cluster.local:9090", "threshold": f"{rate_target(c, share):.3f}",
                     "query": f'sum(rate(haproxy_backend_sessions_total{{proxy=~"r_{s}_.*"}}[15s]))'}}]}}
 
 
@@ -223,7 +224,7 @@ def deploy():
         kubectl("-n", "shop", "rollout", "status", f"deploy/{d}", "--timeout=300s")
 
 
-def start(arm, out, costs):
+def start(arm, out, costs, setting=None):
     if arm == "fixed":                      # enough for the peak at half load: shows what the shop does when nothing is short
         for s, c in costs.items():
             peak = sum(share * c["cpu_seconds"][manifests.backend("storefront", p)] for p, share in path_shares().items()) * USERS / 3
@@ -231,7 +232,7 @@ def start(arm, out, costs):
         for s in costs:
             kubectl("-n", "shop", "rollout", "status", f"deploy/{s}", "--timeout=300s")
     elif arm.startswith("hpa_"):
-        kubectl("apply", "-f", "-", give=json.dumps({"apiVersion": "v1", "kind": "List", "items": list(scalers(arm, costs))}))
+        kubectl("apply", "-f", "-", give=json.dumps({"apiVersion": "v1", "kind": "List", "items": list(scalers(arm, costs, setting))}))
     else:
         (HERE / ".kube").mkdir(mode=0o700, exist_ok=True)
         config = re.sub(r"server: .*", f"server: https://{NODE}:6443", sh("k3d", "kubeconfig", "get", "pilot"))
@@ -239,7 +240,7 @@ def start(arm, out, costs):
         sh("docker", "run", "-d", "--name", "pilot-scaler", "--network", NETWORK, "--cpuset-cpus", SCALER_CPUS, "-v", f"{HERE}/.kube:/kube:ro",
            "-v", f"{out}:/out", "-v", f"{HERE}:/study:ro", "-v", f"{KIT}/controllers:/code:ro", "-e", "PYTHONPATH=/code", "-e", "PYTHONDONTWRITEBYTECODE=1",
            "pilot-controllers", "python", "/study/scaler.py", arm, "--costs", "/out/costs.json", "--max-pods", str(MAX_PODS),
-           "--metrics-url", f"http://{NODE}:30404/metrics", "--namespace", "shop", "--front-door", "r_storefront_")
+           "--metrics-url", f"http://{NODE}:30404/metrics", "--namespace", "shop", "--front-door", "r_storefront_", *(["--target", str(setting)] if setting else []))
 
 
 def record(path, stop):
@@ -289,24 +290,26 @@ def tally(pods, service):
     return len(mine), len(ready)
 
 
-def one_run(out, arm, pattern):
+def one_run(out, arm, pattern, setting=None):
+    """`setting`: the share of a pod to fill, instead of the autoscaler's usual one. Only for trial runs (tune.py)."""
     import threading
 
     out.mkdir(parents=True)
     out.chmod(0o777)
     costs = json.loads(COSTS.read_text())
     (out / "costs.json").write_text(json.dumps(costs))
-    shutil.copy(KIT / f"traces/launch-{pattern}.json", out / "pattern.json")
+    judged = KIT / f"traces/launch-{pattern}.json"      # patterns 1 to 5; the others are for trials
+    shutil.copy(judged if judged.exists() else HERE / f"patterns/launch-{pattern}.json", out / "pattern.json")
     sh("docker", "rm", "-f", "pilot-scaler", "pilot-k6", check=False)
     deploy()
     images = sh("docker", "image", "inspect", "-f", "{{.RepoTags}} {{.Id}}", "shop:1", "pilot-controllers", check=False)
     (out / "env.txt").write_text(f"{time.strftime('%FT%T%z')}\n{sh('git', 'rev-parse', 'HEAD')}{sh('uname', '-r')}{kubectl('version')}{images}"
-                                 f"{Path('/proc/loadavg').read_text()}ARM={arm} PATTERN={pattern} USERS={USERS} MAX_PODS={MAX_PODS}\n")
+                                 f"{Path('/proc/loadavg').read_text()}ARM={arm} PATTERN={pattern} SETTING={setting or "usual"} USERS={USERS} MAX_PODS={MAX_PODS}\n")
     stop = threading.Event()
     recorder = threading.Thread(target=record, args=(out / "pods.csv", stop))
     use = threading.Thread(target=record_use, args=(out / "use.csv", stop))
     try:
-        start(arm, out, costs)
+        start(arm, out, costs, setting)
         time.sleep(60)                                  # as in the pilot: an idle minute, still without any traffic history
         recorder.start()
         use.start()

@@ -1,0 +1,82 @@
+"""The tuning trials: order, rule and stopping. No cluster needed."""
+import json
+import math
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "study")]
+import tune  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def place(tmp_path, monkeypatch):
+    monkeypatch.setattr(tune, "TRIALS", tmp_path)
+    monkeypatch.setattr(tune, "STOP", tmp_path / "STOP")
+    monkeypatch.setattr(tune.time, "sleep", lambda s: None)
+    monkeypatch.setattr(tune.study, "score", lambda out: (10, 3500))
+    return tmp_path
+
+
+def found(arm, by_value):
+    return {(arm, v): {p: r for p in tune.PATTERNS} for v, r in by_value.items()}
+
+
+def test_every_autoscaler_gets_as_many_runs():
+    jobs = tune.first_jobs()
+    assert len(jobs) == len(set(jobs)) == 32 and jobs == tune.first_jobs()
+    assert {sum(j[0] == a for j in jobs) for a in tune.GRID} == {6}
+    assert {j[2] for j in jobs[:16]} == {6}                                 # a whole pattern first
+
+
+def test_choice():
+    pick = lambda by: tune.choose(found("hpa_cpu", by), "hpa_cpu")          # noqa: E731
+    assert pick({0.6: (10, 0, 1.34), 0.7: (15, 0, 1.2), 0.8: (40, 0, 1.0)}) == 0.7      # within 5 s: less CPU
+    assert pick({0.6: (0, 0, 1.36), 0.7: (30, 0, 1.2), 0.8: (40, 0, 1.0)}) == 0.7       # too much CPU
+    assert pick({0.6: (0, 0, 1.6), 0.7: (0, 0, 1.5), 0.8: (9, 0, 1.4)}) == 0.8          # none fits: least CPU
+    assert pick({0.6: (0, 0, 1.6), 0.7: (0, 0, 1.5)}) is None
+
+
+def test_one_step_further_from_the_edge():
+    edge = found("hpa_cpu", {0.6: (0, 0, 1.2), 0.7: (30, 0, 1.1), 0.8: (40, 0, 1.0)})
+    assert tune.beyond(edge, "hpa_cpu") == 0.5
+    assert tune.beyond(found("steady", {0.75: (0, 0, 1.6), 0.85: (0, 0, 1.5), 0.95: (0, 0, 1.4)}), "steady") is None
+    assert tune.beyond(found("hpa_cpu", {0.6: (0, 0, 1.6), 0.7: (0, 0, 1.2), 0.8: (30, 0, 1)}), "hpa_cpu") is None
+
+
+def test_ideal_is_the_least_that_carries_the_users():
+    costs = json.loads(tune.study.COSTS.read_text())
+    rest = tune.ideal(costs, [[0, 0], [599, 0], [600, 1]])
+    assert rest == pytest.approx(600 * sum(c["pod_cores"] for c in costs.values()), rel=0.01)
+    assert tune.ideal(costs, [[0, 1], [600, 1]]) > rest
+
+
+def test_stop_finishes_the_run_and_goes_on_later(place, monkeypatch):
+    ran = []
+
+    def one_run(out, arm, pattern, setting):
+        out.mkdir()
+        ran.append(out.name)
+        if len(ran) == 2:
+            tune.STOP.touch()                                               # asked while the second run is going
+
+    monkeypatch.setattr(tune.study, "one_run", one_run)
+    jobs = tune.first_jobs()
+    assert [tune.do(j, math.inf) for j in jobs[:4]] == [True, True, False, False]
+    tune.folder(jobs[2]).mkdir()                                            # a run cut short by a power cut
+    tune.STOP.unlink()
+    assert all(tune.do(j, math.inf) for j in jobs[:4])
+    assert ran == [tune.folder(j).name for j in jobs[:4]]
+    assert not tune.do(jobs[5], tune.time.time() + 60)                      # no time left
+
+
+def test_two_failures_settle_a_run(place, monkeypatch):
+    def fails(out, *a):
+        out.mkdir()
+        (out / "INVALID").write_text("no")
+    monkeypatch.setattr(tune.study, "one_run", fails)
+    clock = iter(range(1000, 9999))
+    monkeypatch.setattr(tune.time, "time", lambda: next(clock))
+    assert tune.do(tune.first_jobs()[0], math.inf)
+    assert len(list((place / "discarded").iterdir())) == 2

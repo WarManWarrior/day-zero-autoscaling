@@ -11,7 +11,11 @@ const url = (__ENV.URL || 'http://localhost:30080') + '/api/v1', seed = Number(_
 const shape = __ENV.PATTERN ? JSON.parse(open(__ENV.PATTERN)).knots : null, top = shape && Math.max(...shape.map((k) => k[1]));
 
 // How often each action is chosen. Our own choice, not measured from a real booking site. Not yet fixed for any judged run.
-const MIX = Object.entries({ stations: 25, search: 14, search_other: 6, contacts: 15, insurance: 10, food: 5, orders: 20, login: 3, book: 2 });
+// MIX=searches asks for more of the costly searches, so that more services have to scale.
+const MIX = Object.entries({
+  draft: { stations: 25, search: 14, search_other: 6, contacts: 15, insurance: 10, food: 5, orders: 20, login: 3, book: 2 },
+  searches: { stations: 13, search: 32, search_other: 14, contacts: 10, insurance: 6, food: 5, orders: 15, login: 3, book: 2 },
+}[__ENV.MIX || 'draft']);
 const total = MIX.reduce((sum, [, share]) => sum + share, 0);
 
 const SLOW = { book: 5000 }, BIN = 5, KIND = { login: 'login', book: 'heavy' }, KINDS = ['light', 'login', 'heavy']; // as in the shop: late after 1 s

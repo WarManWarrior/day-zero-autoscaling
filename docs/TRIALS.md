@@ -1,0 +1,56 @@
+# Trial runs on the laptop: plan and tuning rule
+Written on 30 December 2026, before the first of these runs. **Trials choose settings. They are never results**, and none of them can count towards a verdict.
+
+| | |
+| --- | --- |
+| **Application tuned on** | The e-commerce shop (`shop/`, 12 services). The one-service pilot app isn't used |
+| **Application checked only** | Train Ticket (`second-app/`, 28 services): does it stay up and fit in memory? No autoscalers are compared on it |
+| **Where** | The laptop: k3d cluster `pilot`, one node |
+| **When** | From 23:00 IST on 30 December until the owner says stop. A stop lets the current run finish, and the next session goes on from there |
+| **Load** | 600 users, first launch, 10 minutes, following real Azure traffic patterns |
+
+## Tuning on the shop
+Every autoscaler gets three settings and the same two patterns, so six runs each. The setting is the share of a pod that the autoscaler tries to fill.
+
+| Autoscaler | Settings tried |
+| --- | --- |
+| `steady`: ours after the CPU fix ([CPU_FIX.md](CPU_FIX.md)) | 0.75, 0.85, 0.95 |
+| `steady_reactive`: the same without the forecast | 0.75, 0.85, 0.95 |
+| `hpa_rate`: Kubernetes autoscaler on request rate | 0.65, 0.75, 0.85 |
+| `hpa_cpu`: Kubernetes autoscaler on CPU | 0.60, 0.70, 0.80 |
+| `prophet`: Prophet forecast of CPU, 15 s ahead | 0.60, 0.70, 0.80 |
+| `ours`: before the CPU fix, exactly as judged on 29 December | 0.75 only. A reference, not tuned |
+
+**Patterns:** numbers 6 and 7 of the Azure apps that appear during the trace, in the order they were found. Numbers 1 to 5 were judged on 29 December.
+Numbers 6 to 17 were also used in the simulation's held-out check. After tonight 6 and 7 can't be used for judging.
+
+**Order:** all 16 runs on pattern 6, shuffled with a fixed seed, then all 16 on pattern 7. `python3 shop/study/tune.py list` prints it.
+
+**Rule for choosing** (the pilot's tuning rule, applied to the shop):
+1. Average both patterns. Keep the settings that set aside at most 1.35 times the ideal CPU: what the fewest pods that carry the users of each
+   second would take, by the shop's measured costs. If none fits, take the one with the least CPU.
+2. Among those, the least poor service wins. Settings within 5 seconds of the best count as equal, and the one with less CPU is taken.
+3. If the choice is the lowest or highest setting tried, one more is run 0.10 further out, on both patterns, but never above 0.95. Once for each autoscaler.
+4. A run that fails for a technical reason is repeated once. The failed attempt is kept.
+
+**With and without the forecast:** `steady` and `steady_reactive` share their settings, so there are six pairs that differ in nothing else. We'll report the
+differences whichever way they go. Six pairs with one run each can't prove an effect.
+
+**What this can't show:** that our method wins. Two patterns and one run per setting are enough to choose a setting, not to compare autoscalers. The ideal
+CPU is worked out from our measured costs, and it is the same number for every autoscaler on a pattern. On the runs of 29 December, which we had seen when
+writing this, the competitors used 1.0 to 1.35 times the ideal and our unfixed method 1.5 to 1.7. The limit was the pilot's already and wasn't chosen from that.
+
+## Train Ticket check
+`second-app/fit.py`, after the shop. Pattern 6, 600 passengers, `steady` with at most 4 copies per service, once with the draft mix of actions and once with
+more searches. It records memory, restarts, kills for lack of memory, which services scaled and the share of proper answers. A mix fits if no pod was
+killed or restarted and at least 0.5 GB stayed free. If both fit, the search-heavy one is preferred because more services have to scale.
+
+## Running it
+```bash
+cd shop/study
+python3 tune.py run && (cd ../../second-app && python3 fit.py)     # tune.py ends with an error code when it was stopped early
+python3 tune.py stop                                              # from another window: finishes the current run, then stops
+python3 tune.py report
+```
+Raw data: `shop/study/trials/tuning/<autoscaler>-<setting>-pattern-<n>/`, with commit, setting, time and machine in `env.txt`. Failed or interrupted attempts
+are in `discarded/`. The write-up and graphs go to `pilot/results/shop-tuning-trials/`. Each graph names the application and says that it shows trials.

@@ -40,13 +40,14 @@ def front_door_only(page, prefix):
 
 
 def cost_based(arm, service, costs, a, core, apps, metrics):
+    chosen = {"fill": a.target} if a.target else {}
     path = Path(tempfile.mkdtemp()) / "costs.json"
     path.write_text(json.dumps(costs))
     loaded, limits = RouteCosts.load(path), ReplicaLimits(n_max=a.max_pods)
     if arm in STEADY:
-        policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(), **STEADY[arm])
+        policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(), **{**STEADY[arm], **chosen})
     else:
-        policy = DayZeroPolicy(loaded, limits=limits, **SETTINGS[arm])
+        policy = DayZeroPolicy(loaded, limits=limits, **{**SETTINGS[arm], **chosen})
     controller = DayZeroController(
         policy, costs_path=path, metrics_url=a.metrics_url, namespace=a.namespace, deployment=service, label_selector=f"app={service}",
         core_api=core, apps_api=apps, metrics_api=metrics, fetch=lambda url: front_door_only(DayZeroController._http_get(url), a.front_door))
@@ -56,7 +57,7 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
 
 def prophet(service, costs, a, apps, metrics):
     """The loop of prophet_scaler.py for one service."""
-    policy = ProphetPolicy(HORIZON, limits=ReplicaLimits(n_max=a.max_pods), target=TARGET * costs["pod_cores"] / POD_CORES)
+    policy = ProphetPolicy(HORIZON, limits=ReplicaLimits(n_max=a.max_pods), target=(a.target or TARGET) * costs["pod_cores"] / POD_CORES)
     start, seen = time.monotonic(), None
     due = start
     while True:
@@ -89,6 +90,7 @@ def main():
     ap.add_argument("--metrics-url", required=True)
     ap.add_argument("--namespace", required=True)
     ap.add_argument("--front-door", required=True, help="for example r_storefront_")
+    ap.add_argument("--target", type=float, help="share of a pod to fill, instead of the usual one (for tuning)")
     a = ap.parse_args()
     config.load_kube_config()
     logging.getLogger("cmdstanpy").setLevel(logging.WARNING)

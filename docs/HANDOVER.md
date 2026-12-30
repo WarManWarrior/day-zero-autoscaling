@@ -34,6 +34,7 @@ Since then the method has been changed to spend less CPU, to learn costs from li
 | `docs/SECOND_ROUND.md`, `pilot/round2.py` | The second round: its design and rule, and the program that runs it. Its data goes in `pilot/round2/` |
 | `shop/` | A 12-service online shop for the main study. `shop/README.md` has its design, request costs and limits |
 | `pilot/results/` | Every run in order with a page each, and the graphs. Rebuilt by `summarise.py` and `plot.py` |
+| `docs/TRIALS.md`, `shop/study/tune.py` | Trial runs from 30 December that choose settings on the shop: plan, rule and program |
 | `docs/CPU_FIX.md`, `simulation/` | The changes of 30 December and the simulation that chose their settings. Not evidence |
 | `docs/SECOND_APP.md`, `second-app/` | The second application, Train Ticket: why, whether it fits, and a script to try it |
 | `prior/` | Earlier simulations. Not evidence |
