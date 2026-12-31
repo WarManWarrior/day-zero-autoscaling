@@ -100,17 +100,16 @@ the first two may look the same**; the difference should show on applications wi
 ## Compared with published work
 | Part of the method | Already published | What we found open |
 | --- | --- | --- |
-| CPU cost of each kind of request, measured before release | [Ursa](https://arxiv.org/abs/2401.02920) profiles services and request classes before managing them. Sandbox profiling is common | using it for a service's first minutes, with no earlier traffic |
+| CPU cost of each kind of request, measured before release | [Ursa](https://arxiv.org/abs/2401.02920) profiles services and request classes before managing them. An [IBM patent](https://patents.google.com/patent/US11663505) predicts CPU cycles per API call before a version is deployed. Sandbox profiling is common | using it for a service's first minutes, with no earlier traffic |
 | Pods ready before a known launch | [Launch-Aware Predictive Autoscaling](https://www.researchgate.net/publication/414824592_Launch-Aware_Predictive_Autoscaling_Provisioning_Ahead_of_Scheduled_Load_Spikes_with_Non-Stationary_Extreme_Value_Regression) does it from past peaks and a calendar; capacity planning; every cloud's advice on pre-warming | **not new.** Open: working out the number with no history, from expected users and measured request costs |
 | Spare room learned from the forecast's own misses | [BACC](https://arxiv.org/abs/2606.20575) scales the forecast by its recent errors, and has no margin until its first forecasts can be checked. [A study for language models](https://arxiv.org/abs/2609.20874) adds 1.5 standard deviations of recent errors | having the margin **before the first request**, from expected users, request costs and start-up time |
 | Trend that fades; start-up time as the horizon | standard; [ADAPT](https://arxiv.org/abs/2605.15788) learns the start-up time itself, its forecasters are trained on earlier traffic | nothing |
-| Request weights n / (n + 20) | shrinking small samples towards an expected value is old statistics | its use for rare, heavy requests in an autoscaler, starting from the mix expected at launch |
+| Request weights n / (n + 20) | shrinking small samples towards an expected value is old statistics. Weighting by how often something is called is in the IBM patent, for services in a performance estimate | its use for rare, heavy requests in an autoscaler, starting from the mix expected at launch |
 | Correcting expected users from the first arrivals | [call centres](https://arxiv.org/abs/0807.4071) do it within a day | its use here |
 | CPU top-up in place | [Themis](https://arxiv.org/abs/2407.14843), [Autothrottle](https://arxiv.org/abs/2212.12180), Kubernetes 1.35 | **nothing. Borrowed, and always credited** |
 | All of it for a service without history | not found | **the combination** |
 
-This was a targeted search, not a systematic review. Read in part or as answers about the full text: BACC, ADAPT, the language-model study. **Not read**, and to be checked before a paper is sent:
-[Panorama](https://arxiv.org/abs/2612.13727) (abstract only); US patent 11663505.
+This was a targeted search, not a systematic review. Read in part or as answers about the full text: BACC, ADAPT, the language-model study. Read in full on 31 December: Launch-Aware Predictive Autoscaling, Panorama and the IBM patent, each compared below.
 
 ### The closest by title: Launch-Aware Predictive Autoscaling
 Yarra et al., "[Launch-Aware Predictive Autoscaling: Provisioning Ahead of Scheduled Load Spikes with Non-Stationary Extreme Value Regression](https://www.researchgate.net/publication/414824592_Launch-Aware_Predictive_Autoscaling_Provisioning_Ahead_of_Scheduled_Load_Spikes_with_Non-Stationary_Extreme_Value_Regression)", Liberte Journal 13(12), 2025, pp. 730-735. Read in full on 31 December 2026. It reads the calendar of
@@ -130,11 +129,46 @@ releases, feature flags and marketing, predicts how high load will peak from pas
 **What stays open:** doing it with no traffic history, from measured request costs and expected users, and correcting it within the launch. It has no measured numbers, so we can't say we are better or worse than it. It also names a weak spot we share: a wrong
 input. Its calendar can miss an event, our number of users can be wrong.
 
+### The closest on measuring before release: an IBM patent
+Hwang, Zhang, Vukovic and Youssef, "[Estimating performance and required resources from shift-left analysis](https://patents.google.com/patent/US11663505)", US 11,663,505 B2, IBM, filed 10 March 2020, granted 30 May 2023. Description and all 20 claims read on 31 December 2026.
+A model learns from a version that is already running what each path through the code costs, then predicts a version that isn't deployed yet from its source code, settings and design documents.
+
+| | IBM patent | Ours |
+| --- | --- | --- |
+| Known before release | CPU cycles, memory and network per call path, which may be one API call (columns 5 and 7) | CPU per kind of request |
+| Where it comes from | predicted by a model trained on runtime measurements of a deployed version (columns 4 and 7) | measured directly on the new version in a sandbox; no earlier version needed |
+| Weights by frequency | services called more often count more in the overall performance estimate (column 5) | kinds of request count by how often users send them, starting from the expected mix and corrected live |
+| Scaling | the estimate helps a person choose scale in/out thresholds or plan cloud resources (columns 3 and 7); a module works out capacity by trying configurations (column 5) | the numbers drive the autoscaler itself, from the launch pods on |
+| Expected users, traffic forecast, pod start-up time | not mentioned | all three seed the forecast |
+| After launch | runtime data and people's feedback improve the model | corrected at every reading, every 5 s |
+| Evidence | none reported | simulation so far |
+
+**What it takes from us:** working out CPU per API call before release, using that to plan scaling, and weighting by call frequency can't be claimed as new on their own.
+**What stays open:** joining measured request costs with expected users, their mix and the start-up time into a forecast that runs the autoscaler from the first second and is corrected by live traffic. Cite it.
+This compares ideas for a paper. It isn't legal advice on whether anything falls under the patent.
+
+### Checked and further away: Panorama
+Chen et al., "[Panorama: Unveiling Latent Dependencies for Microservice Autoscaling via Meta-learning](https://arxiv.org/abs/2612.13727)", ASE 2026, DOI 10.1145/3832783.3837485. Text read in full on 31 December 2026. It works out how services slow each other down (direct calls, sharing a machine,
+waiting for one another), and a neural network predicts how many pods each service needs next.
+
+| | Panorama | Ours |
+| --- | --- | --- |
+| Before it can work | trained on 5 hours of traffic, about 4 hours of training | expected users, request mix, measured request costs, start-up time; no traffic |
+| Traffic it wasn't trained on | adapts with about 24 minutes of recent data, on an application it already knows | corrected at every reading, every 5 s |
+| First launch of a new service | not discussed | the case it is made for |
+| CPU per kind of request | not used; it learns from each service's measured use | measured before release, and weighted |
+| How often it scales | at least 6 minutes between changes | every 5 s |
+| Several services | its strength: it models how they affect each other | each service's demand is worked out from what users ask at the front door; sharing a machine or waiting for another service isn't modelled |
+| Evidence | a 12-machine cluster, four applications including Train Ticket (41 services), an Alibaba traffic trace, three seeds | simulation so far |
+
+**What it takes from us:** nothing in the claim below. **What it shows we lack:** effects between services, and evidence of that size. On Train Ticket it reports 2.08 s mean response time against 3.57 s for Kubernetes by CPU, with 1.51 pods per service against 4.74. Those are its own
+numbers, on its own cluster, for a system already trained; they can't be set beside ours. Cite it.
+
 ## What we may claim
 **If cluster runs agree:** "For a service with no traffic history, an autoscaler can be seeded before launch with expected users, per-request CPU costs, the expected mix of requests and the start-up time, and corrected by live traffic from the first seconds of the launch. It leaves less late
 work than request-rate scaling at similar CPU, even when that is given the same launch pods and the same in-place CPU." We found no published work that does this.
 
-**Not:** that preparing capacity before a known launch is new; that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; or anything as a result before the cluster has shown it.
+**Not:** that preparing capacity before a known launch is new; that estimating CPU per API call before release, planning scaling from it or weighting by call frequency is new; that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; or anything as a result before the cluster has shown it.
 
 ## Which comparisons are fair
 - **Competitors**, which people can use today: Kubernetes by request rate, Kubernetes by CPU, Prophet. The success rule is judged against the best of them.
