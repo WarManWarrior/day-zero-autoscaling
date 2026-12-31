@@ -535,10 +535,10 @@ class DayZeroPolicy:
         It multiplies only pods that are there, so then the number of pods to launch with is also the fewest ever kept.
         `trust`: plan for this share of the expected users. Too few planned costs little, because the plan grows as soon as more come; too many
         costs CPU for as long as the service runs."""
-        everyone, peak_rates = peak_rates, {r: v * trust for r, v in peak_rates.items()}
+        peak_rates = {r: v * trust for r, v in peak_rates.items()}
         misses = settings.pop("misses", Misses(times=2.0 if top_up else 3.5))
         launch = misses.times * misses.first * math.sqrt((costs.startup_seconds + cls.interval_seconds) / 20.0) if top_up and misses else 0.0
-        policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=launch, rise=0.0), "misses": misses, "busiest": everyone,
+        policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=launch, rise=0.0), "misses": misses, "busiest": peak_rates,
                                                    "crowd": Crowd(peak_rates, damping_seconds=4.0), "outgrow": 0.1, "top_up": TopUp() if top_up else None,
                                                    **settings})
         policy.limits.hold_seconds = 20.0 if top_up else 30.0

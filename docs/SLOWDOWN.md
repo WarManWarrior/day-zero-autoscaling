@@ -18,7 +18,7 @@ The pilot's live runs show the same, whichever autoscaler ran: on version 2 a re
 **What we don't know.** In the load tests every pod was full, so more pods also meant a busier machine. The cause may be the machine and not the number of pods. On one laptop that makes little difference for one service. For an application
 with many services, or a cluster with several machines, it does. The laptop runs start with a test that separates the two.
 
-**What changed.** Before release, each service is measured with several pods under load (`cpu_factor` in its costs file). `DayZeroPolicy.seeded` works out how many pods the busiest moment needs, and never counts on more work per pod than they
+**What changed.** Before release, each service is measured with several pods under load (`cpu_factor` in its costs file). `DayZeroPolicy.seeded` works out how many pods the busiest moment it plans for needs, and never counts on more work per pod than they
 do then. If still more pods are needed, it counts on less again. The CPU top-up uses the same figure.
 
 **A simpler alternative was tried.** Changing the figure with every pod, exactly as measured, did no better than one figure taken at the busiest moment, and a little worse when the whole machine slows down. So the method uses the single figure as a floor.
