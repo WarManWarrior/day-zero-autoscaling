@@ -13,6 +13,9 @@ the change made on the way: [docs/TRIALS.md](../../../docs/TRIALS.md). Raw data:
 5. **What is left is sudden rushes.** Of the corrected method's 50 seconds over both patterns, 45 fall in the two rushes of pattern 7, where hundreds of users arrive
    within 15-60 seconds and a new pod takes about 13. Every autoscaler struggled there. Our unfixed method handled the second rush well, by holding far more pods.
 
+6. **Luck matters a lot.** The same run done twice gave 85 s and then 15 s of poor service for Prophet at 60%, and 150 s and then 260 s for our method without the forecast at 95%.
+   CPU changed by only 1-3%. So the order of the best three above isn't settled, and judged runs need several repeats of each pattern.
+
 ![Every autoscaler at its chosen setting](compared.png)
 
 | Autoscaler | Setting | Poor service (s), patterns 6 and 7 | Mean | CPU (core-s) | Times the ideal |
@@ -30,8 +33,23 @@ the change made on the way: [docs/TRIALS.md](../../../docs/TRIALS.md). Raw data:
 ![With and without the forecast](forecast.png)
 ![Every chosen setting over time](over-time.png)
 
+## Three runs done twice
+Windows was short of memory during runs 1 and 2 and busy with its own work in run 3, so these were repeated at the end, on a quiet laptop. The first runs stay in the table above.
+
+| Pattern 6 | Poor service (s), first, repeat | CPU (core-s), first, repeat |
+| --- | --- | --- |
+| Ours, CPU fix, no forecast, 95% | 150, 260 | 3,112, 3,067 |
+| Ours before the CPU fix, 75% | 15, 5 | 4,688, 4,802 |
+| Prophet, 60% | 85, 15 | 3,643, 3,531 |
+
+![The same run, done twice](repeats.png)
+
+No choice changes, whether the repeat replaces the first run or is averaged with it. Prophet's is close: with the repeat, 60% has a mean of 35 s for 1.21 times the ideal CPU, against 28 s for 1.33 times
+at 50%. We can't tell how much of the difference is the disturbance and how much is chance; the disturbed run wasn't always the worse one. The first runs used commit `e4b3684` and the repeats `71bfb01`,
+which added the correction as an option that these three autoscalers don't use. Raw data: [memory-check](../../../shop/study/trials/memory-check).
+
 ## Limits
-- One run per setting and pattern. Differences of 5-10 seconds can be chance.
+- One run per setting and pattern. The repeats differed by 10 to 110 seconds, so differences of that size can be chance.
 - Our method was changed after seeing these patterns, and it had 28 tuning runs in four versions. Each competitor had 8. Judged runs need patterns nobody has tuned on.
 - "Corrected" is three changes at once: pods kept for 60 s, learned costs never below the measured ones, and one more pod when all pods are full. The last one never acted in these
   12 runs. The trials can't say how much each of the other two contributed.

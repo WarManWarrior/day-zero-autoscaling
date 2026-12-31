@@ -92,6 +92,29 @@ def forecast(found):
     plot.save(fig, OUT, "forecast", "Shop: does the forecast help?", "")
 
 
+def repeats(found, again):
+    """The same run done twice: how far apart do two runs land?"""
+    jobs = [(k, p) for k in sorted(again, key=str) for p in sorted(again[k])]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 1.9 + 0.45 * len(jobs)), sharey=True, layout="constrained")
+    for i, label in enumerate((POOR, CPU + ", all services")):
+        for y, (k, p) in enumerate(jobs):
+            a, b = found[k][p][i], again[k][p][i]
+            axes[i].plot([a, b], [y, y], color=plot.GRID, linewidth=3, zorder=1)
+            axes[i].plot(a, y, "o", color=plot.OTHER, markersize=9, label="First run" if y == 0 else None)
+            axes[i].plot(b, y, "D", color=plot.BLUE, markersize=7, label="Repeat" if y == 0 else None)
+            for x, other in ((a, b), (b, a)):
+                axes[i].annotate(f"{x:,.0f}", (x, y), (8 if x > other else -8, 0), textcoords="offset points", va="center", ha="left" if x > other else "right",
+                                 fontsize=9, color=plot.INK)
+        axes[i].set_xlabel(label)
+        axes[i].margins(x=0.15, y=0.25)
+        axes[i].set_xlim(left=min(0, axes[i].get_xlim()[0]))
+    axes[0].set_yticks(range(len(jobs)), [NAMES[a].replace("\n", " ") + f", {v:.0%}, pattern {p}" for (a, v), p in jobs], color=plot.INK)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper right", ncols=2)
+    fig.supxlabel(SHOP + "\nSame autoscaler, setting, traffic and users, run twice. The laptop was disturbed during the first runs and quiet during the repeats.",
+                  fontsize=8, color=plot.SOFT)
+    plot.save(fig, OUT, "repeats", "Shop: the same run, done twice", "")
+
+
 def over_time(found):
     rows = [("ours", REFERENCE[1])] + [(a, v) for a in tried(found) if (v := tune.choose(found, a))]
     fig, axes = plt.subplots(len(rows) + 1, len(PATTERNS), figsize=(11, 1.6 * len(rows) + 2.4), sharex=True, sharey="row", squeeze=False, layout="constrained")
@@ -158,6 +181,8 @@ def main():
     compared(found)
     forecast(found)
     over_time(found)
+    if (tune.TRIALS.parent / "memory-check").is_dir():
+        repeats(found, tune.scores(tune.TRIALS.parent / "memory-check"))
     checks = [p.parent.parent for p in Path(study.HERE.parents[1] / "second-app/fit").glob("*/*/found.json")]
     if checks:
         tickets(max(checks))

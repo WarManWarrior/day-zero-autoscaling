@@ -69,6 +69,7 @@ that a copy can use only 0.1 processor. So this shows that it works on another a
 - **Costs measured on pods that aren't full can be too low.** On the shop that made one competitor's target unreachable. Check them with full pods.
 
 ## Next
-1. On the laptop, when the owner says so: does it stay up with 600 users, and which mix fits in memory?
+1. Done on 31 December 2026: it stays up with 600 passengers and both mixes fit, the one with more searches with about 1 GB to spare
+   ([check](../pilot/results/train-ticket-check/README.md)). At most three services scaled, so it needs smaller copies or heavier use before it can compare autoscalers.
 2. Check the costs with full pods, then tune every autoscaler equally.
 3. Only then fix the mix, the rule and the traffic patterns for judged runs.

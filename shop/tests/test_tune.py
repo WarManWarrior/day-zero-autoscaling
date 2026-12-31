@@ -87,3 +87,12 @@ def test_added_runs_mirror_the_first_plan():
     assert len(jobs) == len(set(jobs)) == 12 and not set(jobs) & set(tune.first_jobs())
     assert {j[1] for j in jobs} == set(tune.GRID["steady"]) and {j[2] for j in jobs} == set(tune.PATTERNS)
     assert tune.choose(found("relief", {0.75: (5, 0, 1.3), 0.85: (30, 0, 1.2)}), "relief") is None
+
+
+def test_scores_can_read_the_repeats(place, tmp_path):
+    other = tmp_path / "again/ours-0.75-pattern-6"
+    other.mkdir(parents=True)
+    (other / "done").write_text(json.dumps(["ours", 0.75, 6]))
+    (other / "costs.json").write_text(tune.study.COSTS.read_text())
+    (other / "pattern.json").write_text((tune.study.HERE / "patterns/launch-6.json").read_text())
+    assert tune.scores() == {} and list(tune.scores(tmp_path / "again")) == [("ours", 0.75)]

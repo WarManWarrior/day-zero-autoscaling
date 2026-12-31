@@ -64,10 +64,10 @@ def ideal(costs, knots):
     return total
 
 
-def scores():
+def scores(where=None):
     """{(autoscaler, setting): {pattern: (poor seconds, core-seconds, times the ideal CPU)}} of the runs that are done."""
     out = {}
-    for path in sorted(TRIALS.glob("*/done")):
+    for path in sorted((where or TRIALS).glob("*/done")):
         run = path.parent
         job = json.loads(path.read_text())
         poor, cpu = study.score(run)

@@ -93,3 +93,14 @@ the shortage of the request-rate autoscaler (46 s against 28 s in the real runs)
 **To disclose with any later result:** our method was changed after seeing trials on these patterns and gets more trial runs than each competitor. That is one
 more reason to judge only on patterns that nobody has tuned on. Runs 1 to 3 of the first plan were also disturbed: Windows was short of memory during runs 1 and 2, and its own
 background work took CPU in run 3. They stay in the tuning and are repeated afterwards as a check. If a repeat would change a choice, that choice is reported as unsettled.
+
+## Outcome (31 December 2026)
+All 54 shop runs were valid at the first attempt, and the three repeats and both Train Ticket checks were done. Tables and graphs: [shop](../pilot/results/shop-tuning-trials/README.md),
+[Train Ticket](../pilot/results/train-ticket-check/README.md).
+
+- **Settings chosen:** ours corrected 95%, and 85% without the forecast. Ours with only the CPU fix 65%, and 75% without the forecast. Kubernetes on request rate 85%, on CPU 50%, Prophet 50%.
+- **`relief` or `steady`?** With the forecast, `relief` did no better (68 s against 58 s), so by the rule above it doesn't become the method. Without the forecast it did much better (25 s against 68 s).
+  That version wasn't named in the rule, so using it is a new decision for the owner.
+- **The forecast** didn't help in these trials.
+- **The three repeats** changed no choice, but one pair of identical runs differed by 110 seconds. Judged runs need repeats of each pattern.
+- **Train Ticket** stays up with 600 passengers in both mixes, with about 1 GB of memory to spare in the heavier one.
