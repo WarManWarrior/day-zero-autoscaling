@@ -27,6 +27,16 @@ The rule, fixed before downloading (`launches()` in `shop/study/judged.py`):
 4. Take the five apps with the most calls in the ten minutes. They become patterns 11 to 15, whatever they look like.
 5. Join the minutes with straight lines and scale the busiest one to 600 users, as before.
 
+**What the rule gave,** applied once after commit `6a011e7`: 340 new apps, of which these five are used. Nobody runs or simulates anything on them before the judged runs. The download is the release linked from Microsoft's page, SHA-256 `aff8b3ca7240a41a109e4ee598e0a96e45fcb92e7b8395ac19cb3748cd260d89`.
+
+| Pattern | App | Web calls in each of the first ten minutes |
+| --- | --- | --- |
+| 11 | `dd808e1e` | 10, 0, 0, 555, 13163, 17366, 17199, 17648, 17615, 17879 |
+| 12 | `d3c1cb67` | 3294, 5324, 5971, 5759, 4501, 1240, 0, 0, 0, 0 |
+| 13 | `63182980` | 781, 1084, 745, 532, 540, 543, 535, 542, 538, 550 |
+| 14 | `c4dcbaf0` | 145, 520, 409, 502, 541, 555, 522, 414, 526, 526 |
+| 15 | `3cd98de4` | 384, 1273, 867, 533, 506, 531, 373, 0, 0, 0 |
+
 This trace counts by the minute and the 2021 one was cut into 30 s, so these rushes will look smoother. That is easier for every autoscaler and may shrink our lead.
 
 ## Runs

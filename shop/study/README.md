@@ -6,6 +6,7 @@ The design, scoring and success rule are in [docs/REAL_TRAFFIC.md](../../docs/RE
 - `scaler.py`: runs the pilot's autoscaler, or the Prophet one, for all 12 services in one container
 - `tune.py`: trial runs that choose every autoscaler's setting ([plan and rule](../../docs/TRIALS.md)). `patterns/`: the traffic they use
 - `tune.py run --beside-prophet`: the practice runs in [docs/PRACTICE_PROPHET.md](../../docs/PRACTICE_PROPHET.md)
+- `judged.py`: the judged runs of the newest method ([docs/JUDGED_SHOP.md](../../docs/JUDGED_SHOP.md))
 - `capacity.py`: measures how much less work a pod does when more of the shop runs ([plan](../../docs/PRACTICE_RUNS.md))
 - `costs.json`, `order.json`: measured costs and run order, committed before the first judged run
 - `runs/`: raw data of the judged runs. `discarded/`: attempts with a missing record. `trials/`: trial runs, never judged
