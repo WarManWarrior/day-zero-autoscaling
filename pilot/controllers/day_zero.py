@@ -383,6 +383,7 @@ class Crowd:
     damping_seconds: float = 10.0
     _seen: dict[str, float] = field(default_factory=dict, init=False)
     _last: float | None = field(default=None, init=False)
+    soon: float = field(default=0.0, init=False)        # the forecast before it is limited to the busiest moment expected
 
     def read(self, seconds: float, rates: dict[str, float], lead: float) -> tuple[dict[str, float], float]:
         """(rates now, how many times larger the crowd is expected to be `lead` seconds from now: 1 or more)"""
@@ -397,8 +398,35 @@ class Crowd:
             out[r] = weight * v + (1 - weight) * usual
         slope = (crowd - self._last) / seconds if self._last is not None else 0.0
         self._last = crowd
-        soon = crowd + slope * self.damping_seconds * (1 - math.exp(-lead / self.damping_seconds))
+        self.soon = soon = max(0.0, crowd + slope * self.damping_seconds * (1 - math.exp(-lead / self.damping_seconds)))
         return out, max(1.0, min(soon, max(crowd, most)) / crowd) if crowd > 0 else 1.0
+
+
+@dataclass
+class Misses:
+    """How far above the forecast the crowd usually ends up by the time a new pod is ready, as a share of the busiest moment expected.
+
+    Most rushes give no warning, so the forecast needs room for what it misses. How much room is learned from its own misses while the service
+    runs. Before launch there are none, so the first value is worked out from the start-up time: a crowd that moves at random strays with the
+    square root of the time. With misses that fall off exponentially, 3.5 times the average miss is exceeded about three times in a hundred.
+    """
+
+    first: float = 0.08     # the average miss assumed before launch, for a pod that is ready 20 s after it was asked for
+    times: float = 3.5
+    memory_seconds: float = 120.0
+    average: float | None = field(default=None, init=False)
+    _waiting: list[tuple[float, float]] = field(default_factory=list, init=False)
+
+    def room(self, now: float, seconds: float, crowd: float, soon: float, most: float, lead: float) -> float:
+        """Share of the busiest moment to keep free on top of the forecast. An idle service teaches nothing, so it keeps the first value."""
+        if self.average is None:
+            self.average = self.first * math.sqrt(lead / 20.0)
+        while self._waiting and self._waiting[0][0] <= now:
+            _, forecast = self._waiting.pop(0)
+            if forecast > 0.02 * most:
+                self.average += (1 - math.exp(-seconds / self.memory_seconds)) * (max(0.0, crowd - forecast) / most - self.average)
+        self._waiting.append((now + lead, soon))
+        return self.times * self.average
 
 
 @dataclass
@@ -449,6 +477,7 @@ class DayZeroPolicy:
     crowd: Crowd | None = None
     outgrow: float | None = None    # when more users come than expected, expect this share more than are here (None: keep to what was expected)
     top_up: TopUp | None = None
+    misses: Misses | None = None    # learn the plan's spare room from the forecast's own misses, instead of LaunchPlan.rise
     startup_seconds: float = field(init=False)
     _growth: float = field(default=1.0, init=False)
     _crowds: list[float] = field(default_factory=list, init=False)
@@ -482,6 +511,15 @@ class DayZeroPolicy:
         policy = cls.planned(costs, guess, **{"plan": LaunchPlan(guess, share=0.5, rise=0.002), "crowd": Crowd(guess, damping_seconds=5.0),
                                               "outgrow": 0.1, "top_up": TopUp(), **settings})
         policy.limits.hold_seconds = 20.0
+        return policy
+
+    @classmethod
+    def seeded(cls, costs: RouteCosts, peak_rates: dict[str, float], **settings: object) -> DayZeroPolicy:
+        """One forecast, seeded before launch and corrected by live traffic (docs/NOVELTY.md). Before launch: expected users, their usual requests, what
+        each costs and the start-up time. From live traffic: more users, the real mix, and how far the forecast is usually off.
+        No CPU top-up, no pods kept for another reason."""
+        policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=0.0, rise=0.0), "misses": Misses(),
+                                                   "crowd": Crowd(peak_rates, damping_seconds=4.0), "outgrow": 0.1, **settings})
         return policy
 
     def cpu_now(self, now: float, rates: dict[str, float], waiting: dict[str, float], ready: int) -> float:
@@ -543,9 +581,13 @@ class DayZeroPolicy:
         lead, growth = self.startup_seconds + self.interval_seconds, 1.0
         if self.plan and self.outgrow is not None:
             self._expect_more(sum(rates.values()))
+        plan, users = self.plan, sum(rates.values())
         if self.crowd:
             seconds = now - self._last_time if self._last_rates is not None and now > self._last_time else self.interval_seconds
             rates, growth = self.crowd.read(seconds, rates, lead)
+            if self.misses:
+                room = self.misses.room(now, seconds, users, self.crowd.soon, sum(plan.peak_rates.values()), lead)
+                plan = replace(plan, rise=room / lead)
         self._growth = growth
         demand = self.prices.demand(rates)
         if self._last_rates is not None and now > self._last_time:
@@ -563,7 +605,7 @@ class DayZeroPolicy:
             self.check.correction = min(self.check.most, max(self.check.correction, covered / demand))
         memory = self.costs.pods_for_memory(rates, self.memory_fill)
         # Growth needs no spare room on top: it is for the seconds until new pods are ready, like the plan.
-        planned = self.plan.pods({r: v * growth for r, v in rates.items()}, lead, self.prices, self.limits.n_max) if self.plan else 0.0
+        planned = plan.pods({r: v * growth for r, v in rates.items()}, lead, self.prices, self.limits.n_max) if plan else 0.0
         need = self.combine(self._need(demand), memory)
         soon = need if expected == demand else self.combine(self._need(expected), memory * expected / demand)
         more = max(min(current + 1, self.limits.n_max) if drowning else 0, min(self.limits.n_max, math.ceil(planned - 1e-9)))
@@ -576,6 +618,8 @@ class DayZeroPolicy:
         decision: dict[str, float | int] = {"demand_cores": demand, "expected_cores": expected, "pods": pods}
         if self.plan:
             decision.update(planned_pods=planned, growth=round(growth, 3))
+        if self.misses:
+            decision.update(average_miss=round(self.misses.average, 4))
         if self.costs.pod_memory_mb is not None:
             decision.update(memory_pods=memory)
         if self.learner:
