@@ -9,23 +9,29 @@ import statistics as st
 from pathlib import Path
 
 import tune
-from tune import GRID, MAX_CPU, PATTERNS, REFERENCE, study
+from tune import ADDED, GRID, MAX_CPU, PATTERNS, REFERENCE, study
 
 import plot  # the pilot's colours and style  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 OUT, TICKETS = study.KIT / "results/shop-tuning-trials", study.KIT / "results/train-ticket-check"
-NAMES = {"steady": "Ours", "steady_reactive": "Ours, no forecast", "hpa_rate": "Kubernetes, request rate", "hpa_cpu": "Kubernetes, CPU",
-         "prophet": "Prophet", "relief": "Ours + relief", "relief_reactive": "Ours + relief, no forecast", "ours": "Ours before the CPU fix"}
+NAMES = {"steady": "Ours, CPU fix", "steady_reactive": "Ours, CPU fix,\nno forecast", "hpa_rate": "Kubernetes, request rate", "hpa_cpu": "Kubernetes, CPU",
+         "prophet": "Prophet", "relief": "Ours, corrected", "relief_reactive": "Ours, corrected,\nno forecast", "ours": "Ours before the CPU fix"}
 SHOP = "Application: e-commerce shop (12 services), up to 600 users, Azure traffic patterns 6 and 7, first launch.  TRIAL RUNS, NOT RESULTS"
 POOR, CPU = f"Seconds of poor service, of {study.WINDOW}", "CPU set aside (core-seconds)"
 MARKS = "o", "D"
 
 
+def tried(found):
+    """The first plan's autoscalers, and the added ones once they have runs."""
+    return [a for a in ADDED if any(k[0] == a for k in found)] + list(GRID)
+
+
 def settings(found, ideal):
     """Every setting of every autoscaler: time against CPU."""
-    fig, axes = plt.subplots(1, len(GRID), figsize=(14, 3.9), sharex=True, sharey=True, layout="constrained")
-    for ax, arm in zip(axes, GRID):
+    arms = tried(found)
+    fig, axes = plt.subplots(1, len(arms), figsize=(2.8 * len(arms), 3.9), sharex=True, sharey=True, layout="constrained")
+    for ax, arm in zip(axes, arms):
         chosen = tune.choose(found, arm)
         mean = sorted((v, st.mean(r[1] for r in by.values()), st.mean(r[0] for r in by.values()))
                       for (a, v), by in found.items() if a == arm and set(by) == set(PATTERNS))
@@ -48,13 +54,13 @@ def settings(found, ideal):
 
 def compared(found):
     """Our method before the fix, after it, and every competitor at its chosen setting."""
-    rows = [("ours", REFERENCE[1])] + [(a, v) for a in GRID if (v := tune.choose(found, a))]
+    rows = [("ours", REFERENCE[1])] + [(a, v) for a in tried(found) if (v := tune.choose(found, a))]
     rows = [r for r in rows if set(found.get(r, {})) == set(PATTERNS)]
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True, layout="constrained")
     for i, label in enumerate((POOR, CPU + ", all services")):
         ax, top = axes[i], max(r[i] for k in rows for r in found[k].values()) or 1
         for y, key in enumerate(reversed(rows)):
-            mean, shade = st.mean(r[i] for r in found[key].values()), plot.BLUE if key[0].startswith(("ours", "steady")) else plot.OTHER
+            mean, shade = st.mean(r[i] for r in found[key].values()), plot.BLUE if key[0].startswith(("ours", "steady", "relief")) else plot.OTHER
             ax.plot([mean, mean], [y - 0.3, y + 0.3], color=plot.INK, linewidth=2, label="Mean" if y == 0 else None)
             for p, mark in zip(PATTERNS, MARKS):
                 ax.plot(found[key][p][i], y, mark, color=shade, markersize=8, markeredgecolor="white", label=f"Pattern {p}" if y == 0 else None)
@@ -62,31 +68,55 @@ def compared(found):
         ax.set_xlim(-0.02 * top, 1.16 * top)
         ax.set_xlabel(label)
     axes[0].set_yticks(range(len(rows)), [f"{NAMES[a]} ({v:.0%})" for a, v in reversed(rows)], color=plot.INK)
-    axes[0].legend(*axes[0].get_legend_handles_labels(), loc="center right", bbox_to_anchor=(0.9, 0.5))
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper right", ncols=3)
     fig.supxlabel(SHOP + "\nIn brackets: the setting used. Two runs each can't show a winner. Numbers at the right: means. Lower is better.", fontsize=8, color=plot.SOFT)
-    plot.save(fig, OUT, "compared", "Shop: our method before and after the CPU fix, and the others at their chosen settings", "")
+    plot.save(fig, OUT, "compared", "Shop: every autoscaler at its chosen setting", "")
 
 
 def forecast(found):
     """With and without the forecast, everything else the same."""
-    pairs = [(v, p) for v in GRID["steady"] for p in PATTERNS if p in found.get(("steady", v), {}) and p in found.get(("steady_reactive", v), {})]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True, layout="constrained")
+    pairs = [(m, v, p) for m in ("relief", "steady") for v in sorted(v for a, v in found if a == m) for p in PATTERNS
+             if p in found[m, v] and p in found.get((m + "_reactive", v), {})]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 1.4 + 0.28 * len(pairs)), sharey=True, layout="constrained")
     for i, label in enumerate((POOR, CPU + ", all services")):
-        for y, (v, p) in enumerate(reversed(pairs)):
-            a, b = found["steady_reactive", v][p][i], found["steady", v][p][i]
+        for y, (m, v, p) in enumerate(reversed(pairs)):
+            a, b = found[m + "_reactive", v][p][i], found[m, v][p][i]
             axes[i].plot([a, b], [y, y], color=plot.GRID, linewidth=3, zorder=1)
             axes[i].plot(a, y, "o", color=plot.OTHER, markersize=9, label="Without the forecast" if y == 0 else None)
             axes[i].plot(b, y, "D", color=plot.BLUE, markersize=7, label="With the forecast" if y == 0 else None)
         axes[i].set_xlabel(label)
         axes[i].margins(x=0.08)
-    axes[0].set_yticks(range(len(pairs)), [f"Fill {v:.0%}, pattern {p}" for v, p in reversed(pairs)], color=plot.INK)
+    axes[0].set_yticks(range(len(pairs)), [f"{NAMES[m]}, {v:.0%}, pattern {p}" for m, v, p in reversed(pairs)], color=plot.INK)
     fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper right", ncols=2)
-    fig.supxlabel(SHOP + "\nMethod: ours after the CPU fix. One run each, so small differences may be chance. Further left is better.", fontsize=8, color=plot.SOFT)
+    fig.supxlabel(SHOP + "\nMethod: ours, before and after its correction, at each setting. One run each, so small differences may be chance. Further left is better.", fontsize=8, color=plot.SOFT)
     plot.save(fig, OUT, "forecast", "Shop: does the forecast help?", "")
 
 
+def repeats(found, again):
+    """The same run done twice: how far apart do two runs land?"""
+    jobs = [(k, p) for k in sorted(again, key=str) for p in sorted(again[k])]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 1.9 + 0.45 * len(jobs)), sharey=True, layout="constrained")
+    for i, label in enumerate((POOR, CPU + ", all services")):
+        for y, (k, p) in enumerate(jobs):
+            a, b = found[k][p][i], again[k][p][i]
+            axes[i].plot([a, b], [y, y], color=plot.GRID, linewidth=3, zorder=1)
+            axes[i].plot(a, y, "o", color=plot.OTHER, markersize=9, label="First run" if y == 0 else None)
+            axes[i].plot(b, y, "D", color=plot.BLUE, markersize=7, label="Repeat" if y == 0 else None)
+            for x, other in ((a, b), (b, a)):
+                axes[i].annotate(f"{x:,.0f}", (x, y), (8 if x > other else -8, 0), textcoords="offset points", va="center", ha="left" if x > other else "right",
+                                 fontsize=9, color=plot.INK)
+        axes[i].set_xlabel(label)
+        axes[i].margins(x=0.15, y=0.25)
+        axes[i].set_xlim(left=min(0, axes[i].get_xlim()[0]))
+    axes[0].set_yticks(range(len(jobs)), [NAMES[a].replace("\n", " ") + f", {v:.0%}, pattern {p}" for (a, v), p in jobs], color=plot.INK)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper right", ncols=2)
+    fig.supxlabel(SHOP + "\nSame autoscaler, setting, traffic and users, run twice. The laptop was disturbed during the first runs and quiet during the repeats.",
+                  fontsize=8, color=plot.SOFT)
+    plot.save(fig, OUT, "repeats", "Shop: the same run, done twice", "")
+
+
 def over_time(found):
-    rows = [("ours", REFERENCE[1])] + [(a, v) for a in GRID if (v := tune.choose(found, a))]
+    rows = [("ours", REFERENCE[1])] + [(a, v) for a in tried(found) if (v := tune.choose(found, a))]
     fig, axes = plt.subplots(len(rows) + 1, len(PATTERNS), figsize=(11, 1.6 * len(rows) + 2.4), sharex=True, sharey="row", squeeze=False, layout="constrained")
     most = 0
     for col, p in enumerate(PATTERNS):
@@ -102,7 +132,7 @@ def over_time(found):
                     ax.axvspan(b * study.BIN, (b + 1) * study.BIN, color=plot.SHORT, linewidth=0, label="Poor service")
             ax.step(*zip(*series), where="post", color=plot.BLUE, linewidth=2, label="Pods ready, all services")
             most = max(most, *(n for _, n in series))
-            ax.set_title(f"{NAMES[a]} ({v:.0%}): {study.BIN * sum(bad)} s poor", color=plot.INK)
+            ax.set_title(f"{NAMES[a].replace(chr(10), ' ')} ({v:.0%}): {study.BIN * sum(bad)} s poor", color=plot.INK)
             ax.set_ylabel("Pods")
         knots = json.loads((study.HERE / f"patterns/launch-{p}.json").read_text())["knots"]
         axes[0][col].plot([t for t, _ in knots], [study.USERS * r / max(x for _, x in knots) for _, r in knots], color=plot.SOFT, linewidth=1.5)
@@ -121,6 +151,7 @@ def tickets(folder):
     """Memory and copies while 600 passengers use Train Ticket."""
     mixes = sorted(p.parent for p in folder.glob("*/found.json"))
     fig, axes = plt.subplots(2, len(mixes), figsize=(5.5 * len(mixes), 5.6), sharex=True, sharey="row", squeeze=False, layout="constrained")
+    most = 0
     for col, mix in enumerate(mixes):
         rows = [json.loads(x) for x in (mix / "watch.jsonl").read_text().splitlines()]
         t = [(r["time"] - rows[0]["time"]) / 60 for r in rows]
@@ -131,7 +162,8 @@ def tickets(folder):
         top.set_title(f"Mix of actions: {mix.name}", fontweight="bold")
         low.step(t, [sum(n for s, n in r["pods"][0].items() if s.startswith("ts-")) for r in rows], where="post", color=plot.BLUE, linewidth=2)
         low.axhline(28, color=plot.SOFT, linewidth=1, linestyle=":", label="One copy of each service (28)")
-        low.set_ylim(bottom=0)
+        most = max(most, *(sum(n for s, n in r["pods"][0].items() if s.startswith("ts-")) for r in rows))
+        low.set_ylim(0, 1.15 * most)
         low.set_xlabel("Minutes")
     axes[0][0].set_ylabel("Memory (GB)")
     axes[1][0].set_ylabel("Copies ready, all services")
@@ -149,6 +181,8 @@ def main():
     compared(found)
     forecast(found)
     over_time(found)
+    if (tune.TRIALS.parent / "memory-check").is_dir():
+        repeats(found, tune.scores(tune.TRIALS.parent / "memory-check"))
     checks = [p.parent.parent for p in Path(study.HERE.parents[1] / "second-app/fit").glob("*/*/found.json")]
     if checks:
         tickets(max(checks))

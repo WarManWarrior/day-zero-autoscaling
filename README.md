@@ -10,8 +10,9 @@ release it was short for 423 s, against 41.6 s. A second round to fix that is re
 
 **First launch on the 12-service shop:** with 600 users following real Azure patterns, our method had 11 s of poor service against 30 s for the best competitor, but set aside 21% more CPU where the rule allows 10%, and lost one of five patterns, so it **failed** too. See the [results](pilot/results/real-traffic-shop/README.md).
 
-**Since then (30 December):** the method has been changed to spend less CPU and to work with any application. That is tested on saved data and in
-simulation only, where it narrowly missed its CPU limit. See [the changes](docs/CPU_FIX.md) and [the second application](docs/SECOND_APP.md).
+**Since then:** the method has been changed to spend less CPU and to work with any application. In tuning trials on the shop (30-31 December) the CPU fell by 25%
+but service got worse. After a correction, our method without its forecast was level with the best competitors, and the forecast didn't help.
+Trials choose settings and are never results. See the [trials](pilot/results/shop-tuning-trials/README.md), [the changes](docs/CPU_FIX.md) and [the second application](docs/SECOND_APP.md).
 
 ![Time short of capacity and CPU used, every pilot run](pilot/results/graphs/summary.png)
 

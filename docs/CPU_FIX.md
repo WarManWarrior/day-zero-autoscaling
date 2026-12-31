@@ -1,6 +1,7 @@
 # Less CPU, for any application (30 December 2026)
 
-**Status: written and tested on saved data and in simulation. Not run on a cluster, so none of it is a result.** Everything here is off
+**Status, 31 December 2026: tried on the shop in [tuning trials](../pilot/results/shop-tuning-trials/README.md). The CPU fell by 25%, but service got clearly worse, so the fix was
+corrected ([how](TRIALS.md#change-after-the-first-six-trials-31-december-2026-about-0100-ist)). What follows is the fix as first written, from saved data and simulation. None of it is a result.** Everything here is off
 unless asked for. The pilot and the shop's first launch stand as they were; replaying 28,940 of their decisions gives the same answers.
 
 The owner asked for fixes that work for any application, not only the shop. So nothing in the autoscaler names a service or a route. What

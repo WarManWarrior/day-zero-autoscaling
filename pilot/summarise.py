@@ -204,7 +204,9 @@ def main():
         "- **CPU set aside:** core-seconds reserved for pods. Lower is cheaper.",
         "- **p95 latency:** 95% of requests were answered faster than this. **-** means the measure doesn't apply to that run.",
         f"- The overall verdict comes from `python3 {VERDICT}`. For a spreadsheet, open `runs.csv`.", "",
-        *(["The first launch on the 12-service shop with real traffic patterns has [its own page](real-traffic-shop/README.md).", ""] if shop else []),
+        *(["The first launch on the 12-service shop with real traffic patterns has [its own page](real-traffic-shop/README.md)."
+           " The [tuning trials on the shop](shop-tuning-trials/README.md)",
+           "and the [memory check of Train Ticket](train-ticket-check/README.md) are practice, not results.", ""] if shop else []),
         "## Comparison graphs", *(f"- [{text}](graphs/{file}.png)" for text, file in graphs), "", "## Every run", "",
         "| " + " | ".join(head) + " |", "|" + " --- |" * len(head), *index]) + "\n", encoding="utf-8")
     pictures = ''.join(f'<section><h2>E-commerce shop, real traffic patterns: {html.escape(text)}</h2><img loading="lazy" alt="" src="real-traffic-shop/{file}.png"></section>'
