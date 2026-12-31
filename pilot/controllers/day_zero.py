@@ -359,7 +359,7 @@ class LaunchPlan:
 class Crowd:
     """Read demand and its trend from everything users ask for, not from each kind of request alone.
 
-    A few reports in five seconds say little: two more may be chance. Hundreds of requests of all kinds say a lot. So each kind's rate is a
+    A few heavy requests in five seconds say little: two more may be chance. Hundreds of requests of all kinds say a lot. So each kind's rate is a
     mix of its own latest count and its usual share of the crowd. A kind that comes often is believed at once, a rare one hardly:
     the weight of its own count is n / (n + usual), where n is how many are expected in one reading. The usual shares start from
     what was expected before launch and follow what users really do. The trend comes from the crowd too, and is expected to fade.

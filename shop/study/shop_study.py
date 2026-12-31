@@ -204,7 +204,7 @@ def scalers(arm, costs, share=None):
         least = 1
         if plan:            # the smallest number of pods our launch plan gives an idle service, and nothing else of our method
             priced = RouteCosts(c["cpu_seconds"], c["pod_cores"], c["startup_seconds"])
-            least = min(MAX_PODS, math.ceil(LaunchPlan(peak_rates()).pods({}, c["startup_seconds"] + 5, priced, MAX_PODS) - 1e-9))
+            least = min(MAX_PODS, math.ceil(LaunchPlan(peak_rates(), share=0.6).pods({}, c["startup_seconds"] + 5, priced, MAX_PODS) - 1e-9))
         meta, ref = {"name": s, "namespace": "shop"}, {"apiVersion": "apps/v1", "kind": "Deployment", "name": s}
         if arm == "hpa_cpu":
             # An amount, not a percentage: percentages are of the CPU a pod requests, which is set low here (see deploy).

@@ -8,6 +8,7 @@ from `pilot/controllers/day_zero.py`; the cluster, the ordinary autoscaler and m
 | `simulate.py tuning` | The data the settings were chosen on |
 | `simulate.py held-out` | The comparison fixed below |
 | `simulate.py rules` | Ways of combining CPU and memory |
+| `simulate.py plan` | The launch plan with frequency weights and look-ahead: rule and outcome in [LAUNCH_PLAN.md](../docs/LAUNCH_PLAN.md). `plot_plan.py` draws it |
 | `simulate.py learning` | Not simulated: cost learning tested on CPU readings from the pilot's 25 real first launches |
 
 **What it leaves out.** Services don't slow each other down or wait for each other, costs are known exactly, every pod takes the same time to

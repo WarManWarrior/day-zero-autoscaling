@@ -157,3 +157,18 @@ def test_a_competitor_can_be_given_the_launch_plan():
     least = lambda arm: {o["metadata"]["name"]: o["spec"].get("minReplicas", o["spec"].get("minReplicaCount")) for o in study.scalers(arm, costs)}  # noqa: E731
     assert set(least("hpa_rate").values()) == {1}
     assert {s for s, n in least("hpa_rate_plan").items() if n > 1} == {"storefront", "photos", "reports"} and least("hpa_cpu_plan") == least("hpa_rate_plan")
+
+
+def test_planned_gets_the_plan_and_its_share(monkeypatch, tmp_path):
+    made = {}
+    monkeypatch.setattr(scaler, "DayZeroController", type("C", (), {"_http_get": None, "__init__": lambda s, policy, **kw: made.update(p=policy), "run": lambda s: None}))
+    (tmp_path / "peak.json").write_text(json.dumps(study.peak_rates()))
+    costs = json.loads(study.COSTS.read_text())
+    pods = {}
+    for share in (0.3, 0.6):
+        a = type("A", (), {"max_pods": 8, "target": share, "metrics_url": "", "namespace": "n", "front_door": "r_", "peak_rates": tmp_path / "peak.json"})
+        for s, c in costs.items():
+            scaler.cost_based("planned", s, c, a, None, None, None)
+            pods[share, s] = made["p"].decide(0, dict.fromkeys(c["cpu_seconds"], 0.0), 1)["pods"]
+    assert {s for s in costs if pods[0.3, s] > 1} == set()
+    assert {s for s in costs if pods[0.6, s] > 1} == {"storefront", "photos", "reports"}

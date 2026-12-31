@@ -100,7 +100,7 @@ All 54 shop runs were valid at the first attempt, and the three repeats and both
 
 - **Settings chosen:** ours corrected 95%, and 85% without the forecast. Ours with only the CPU fix 65%, and 75% without the forecast. Kubernetes on request rate 85%, on CPU 50%, Prophet 50%.
 - **`relief` or `steady`?** With the forecast, `relief` did no better (68 s against 58 s), so by the rule above it doesn't become the method. Without the forecast it did much better (25 s against 68 s).
-  That version wasn't named in the rule, so using it is a new decision for the owner.
+  That version wasn't named in the rule, so using it was a new decision. The owner chose to improve it once more first: [the launch plan](LAUNCH_PLAN.md).
 - **The forecast** didn't help in these trials.
 - **The three repeats** changed no choice, but one pair of identical runs differed by 110 seconds. Judged runs need repeats of each pattern.
 - **Train Ticket** stays up with 600 passengers in both mixes, with about 1 GB of memory to spare in the heavier one.

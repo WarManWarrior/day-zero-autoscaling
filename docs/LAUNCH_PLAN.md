@@ -51,6 +51,41 @@ of 11 smaller apps. Each has three new made-up applications (seeds 81 and 82), w
 - **More than the plan:** the same 10% against `on_rate` with our plan's smallest number of pods.
 - This is the last simulated test. Whatever comes out, the next evidence comes from the cluster.
 
+### What came out: it fails, narrowly, on one set of six
+![Late time and CPU in the last simulated test](../simulation/plan.png)
+
+| Traffic, pods start in | Late (s), ours against `on_rate` | CPU | Rule |
+| --- | --- | --- | --- |
+| Busy apps, 5 s | 96 against 142 (-32%) | +2.7% | passes |
+| Busy apps, 15 s | 122 against 208 (-42%) | +5.9% | passes |
+| Busy apps, 40 s | 200 against 323 (-38%) | +8.7% | passes |
+| Other apps, 5 s | 78 against 115 (-32%) | -2.3% | passes |
+| Other apps, 15 s | 115 against 166 (-31%) | +0.7% | passes |
+| Other apps, 40 s | 208 against 280 (-25%) | +3.8% | **fails: 30% needed** |
+
+- **CPU stayed within the limit on all six sets.** The service target was missed on one, so by the rule the whole test fails.
+- **The look-ahead is worth keeping.** At the same CPU, the method without it was late 34% longer on average.
+- **Frequency weights save a little CPU:** about 2%, for 0-7% more late time. They couldn't be compared at the same CPU as the rule asks, because without them the method always used more.
+  On the shop's logged traffic, where rare reports and photos caused most of the extra CPU, they saved about 10% but raised late time from 26 to 57 s and from 22 to 39 s. So they trade service for CPU;
+  they aren't free.
+- **It does more than the plan alone:** at the same CPU, `on_rate` with our plan's smallest numbers was late 50% longer on average. With this small plan those numbers are mostly one pod.
+- **A wrong guess hurts.** With 30% too few users expected, it was late longer than `on_rate` on all six sets. With 30% too many, it was late 37-56% less than `on_rate` but used 5-26% more CPU. So the
+  expected number of users should be set generously, and this must be reported.
+
+## Next: practice runs on the shop
+Twelve runs, about 2 hours 40 minutes, when the owner says so (`python3 tune.py run --plan`, from `shop/study`). Trials, never results. Patterns 6 and 7, each run twice, because one run
+says little:
+
+| Autoscaler | Setting | Why |
+| --- | --- | --- |
+| `planned` | 30% always ready | as in the simulated test. On the shop every service then rests at one pod |
+| `planned` | 60% always ready | two storefront, photo and report pods at rest. In simulation on the shop's logged traffic: less late time (35 and 11 s against 57 and 39 s) for 4-7% more CPU |
+| `hpa_rate_plan` at 85% | same resting pods as 60% | is it our autoscaler or only the plan? A fair competitor has to be offered it |
+
+**Fixed before the runs:** the setting is chosen by the same rule as every competitor's ([TRIALS.md](TRIALS.md)), from the mean of both runs. The method is worth judging as it is if its mean poor service is at least 30% and
+10 s below the best of `hpa_rate` (35 s), `prophet` (28 s) and `hpa_rate_plan`, with at most 10% more CPU than that one. If not, the owner decides what to do. The runs of `hpa_rate` and `prophet` were single ones from the
+night before, so this is only a sign.
+
 ## Second version and its test (31 December 2026): failed
 The plan was then 30% and 0.6%, pods were filled to 90% and kept for 60 s. Test: commit `860d522`, saved as [plan-second.json](../simulation/plan-second.json).
 
