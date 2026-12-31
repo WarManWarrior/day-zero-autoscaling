@@ -181,15 +181,15 @@ def test_extra_cpu_counts_until_it_is_given_back():
     assert study.millicores(pod) == 1000
 
 
-def test_elastic_and_the_top_up_beside_kubernetes(monkeypatch, tmp_path):
+def test_seeded_and_the_top_up_beside_kubernetes(monkeypatch, tmp_path):
     made = {}
     monkeypatch.setattr(scaler, "DayZeroController", type("C", (), {
         "_http_get": None, "watch": "watch", "tick": "tick", "__init__": lambda s, policy, **kw: made.update(p=policy, c=s), "run": lambda s: None}))
     (tmp_path / "peak.json").write_text(json.dumps(study.peak_rates()))
-    a = type("A", (), {"max_pods": 8, "target": 0.5, "metrics_url": "", "namespace": "n", "front_door": "r_", "peak_rates": tmp_path / "peak.json"})
+    a = type("A", (), {"max_pods": 8, "target": 2.2, "metrics_url": "", "namespace": "n", "front_door": "r_", "peak_rates": tmp_path / "peak.json"})
     costs, least = json.loads(study.COSTS.read_text()), {}
     for s, c in costs.items():
-        scaler.cost_based("elastic", s, c, a, None, None, None)
+        scaler.cost_based("seeded", s, c, a, None, None, None)
         assert made["c"].tick == "tick" and made["p"].relief is None and made["p"].top_up
         least[s] = made["p"].decide(0, dict.fromkeys(c["cpu_seconds"], 0.0), 1)["pods"]
         scaler.cost_based("top_up_only", s, c, a, None, None, None)

@@ -25,4 +25,5 @@ The pilot is finished and failed its rule: our method passed at first launch and
 (`pilot/results/real-traffic-shop/README.md`). Never change or re-run either to improve the verdict. The method has since been changed to
 spend less CPU (`docs/CPU_FIX.md`) and tuned with every competitor in trials on the shop, where it came out level with the best ones and the forecast didn't
 help (`pilot/results/shop-tuning-trials/README.md`; trials, never results). Train Ticket (`second-app/`) just fits on the laptop. The owner then chose one
-more improvement: a launch plan (`docs/LAUNCH_PLAN.md`), then more CPU for running pods during a rush (`docs/METHOD_SEARCH.md`), only simulated so far. Next: its practice runs on the shop, once the owner says so (`docs/PLAN.md`).
+more improvement: a launch plan (`docs/LAUNCH_PLAN.md`), then more CPU for running pods during a rush (`docs/METHOD_SEARCH.md`). Novelty is the owner's main goal, so the newest
+method is one forecast seeded before launch, with that CPU as a borrowed helper (`docs/NOVELTY.md`: what is new, what may be claimed). Only simulated so far. Next: its practice runs on the shop, once the owner says so (`docs/PLAN.md`).

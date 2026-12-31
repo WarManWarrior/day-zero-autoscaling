@@ -1,4 +1,6 @@
 # Looking for a better method (31 December 2026)
+**Replaced the same day** by the method in [NOVELTY.md](NOVELTY.md), because the gain below wasn't ours. The practice runs described here won't happen.
+
 The [launch plan](LAUNCH_PLAN.md) had three weak spots in simulation:
 
 1. **More users than expected.** With 30% too few expected, it did worse than Kubernetes scaling on request rate.
