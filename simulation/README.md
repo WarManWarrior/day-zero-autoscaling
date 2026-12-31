@@ -9,6 +9,7 @@ from `pilot/controllers/day_zero.py`; the cluster, the ordinary autoscaler and m
 | `simulate.py held-out` | The comparison fixed below |
 | `simulate.py rules` | Ways of combining CPU and memory |
 | `simulate.py plan` | The launch plan with frequency weights and look-ahead: rule and outcome in [LAUNCH_PLAN.md](../docs/LAUNCH_PLAN.md). `plot_plan.py` draws it |
+| `simulate.py last` | The method with more CPU for running pods: rule and outcome in [METHOD_SEARCH.md](../docs/METHOD_SEARCH.md). `plot_last.py` draws it |
 | `simulate.py learning` | Not simulated: cost learning tested on CPU readings from the pilot's 25 real first launches |
 
 **What it leaves out.** Services don't slow each other down or wait for each other, costs are known exactly, every pod takes the same time to

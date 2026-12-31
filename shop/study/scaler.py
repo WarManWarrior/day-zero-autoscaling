@@ -13,6 +13,9 @@ Both use the pilot's code from pilot/controllers. What differs from the pilot:
   everybody else's, and learning may raise the measured costs but not lower them.
 - planned: relief_reactive with a launch plan, frequency weights and a look-ahead on the whole crowd (docs/LAUNCH_PLAN.md). Needs --peak-rates: the requests per second to
   expect of each kind at the busiest moment. Not yet run on a cluster.
+- elastic: planned, but running pods get more CPU during a rush, and more users than expected are no surprise (docs/METHOD_SEARCH.md). Needs --peak-rates
+  too, and `top_up` in the costs file: how many times its usual CPU a pod can use. Not yet run on a cluster.
+- top_up_only: gives running pods more CPU, by elastic's rule but without its forecast, and never changes their number. For an ordinary autoscaler beside it.
 - prophet: this service's CPU use, and its own CPU limit.
 """
 import argparse
@@ -53,6 +56,11 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
         peak = json.loads(a.peak_rates.read_text())
         plan = LaunchPlan(peak, **({"share": a.target} if a.target else {}))
         policy = DayZeroPolicy.planned(loaded, peak, plan=plan, limits=limits, learner=CostLearner(low=1.0), relief=FullPods())
+    elif arm in ("elastic", "top_up_only"):
+        peak = json.loads(a.peak_rates.read_text())
+        plan = {"plan": LaunchPlan({r: v * 0.8 for r, v in peak.items()}, share=a.target, rise=0.002)} if a.target and arm == "elastic" else {}
+        # No `relief`: a pod with extra CPU always looks full to it.
+        policy = DayZeroPolicy.elastic(loaded, peak, limits=limits, learner=CostLearner(low=1.0) if arm == "elastic" else None, **plan)
     elif arm in STEADY:
         relief = arm.startswith("relief")
         policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(low=1.0) if relief else CostLearner(),
@@ -63,6 +71,8 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
         policy, costs_path=path, metrics_url=a.metrics_url, namespace=a.namespace, deployment=service, label_selector=f"app={service}",
         core_api=core, apps_api=apps, metrics_api=metrics, fetch=lambda url: front_door_only(DayZeroController._http_get(url), a.front_door))
     controller.log = functools.partial(log, service)
+    if arm == "top_up_only":
+        controller.tick = controller.watch
     controller.run()
 
 
@@ -95,17 +105,17 @@ def main():
     from kubernetes import client, config
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("arm", choices=[*SETTINGS, *STEADY, "planned", "prophet"])
+    ap.add_argument("arm", choices=[*SETTINGS, *STEADY, "planned", "elastic", "top_up_only", "prophet"])
     ap.add_argument("--costs", type=Path, required=True)
     ap.add_argument("--max-pods", type=int, required=True)
     ap.add_argument("--metrics-url", required=True)
     ap.add_argument("--namespace", required=True)
     ap.add_argument("--front-door", required=True, help="for example r_storefront_")
-    ap.add_argument("--target", type=float, help="share of a pod to fill, instead of the usual one (for tuning). For planned: the plan's share")
-    ap.add_argument("--peak-rates", type=Path, help="planned only: {kind of request: how many per second to expect at the busiest moment}")
+    ap.add_argument("--target", type=float, help="share of a pod to fill, instead of the usual one (for tuning). For planned and elastic: the plan's share")
+    ap.add_argument("--peak-rates", type=Path, help="planned, elastic and top_up_only: {kind of request: how many per second to expect at the busiest moment}")
     a = ap.parse_args()
-    if a.arm == "planned" and not a.peak_rates:
-        ap.error("planned needs --peak-rates")
+    if a.arm in ("planned", "elastic", "top_up_only") and not a.peak_rates:
+        ap.error(f"{a.arm} needs --peak-rates")
     config.load_kube_config()
     logging.getLogger("cmdstanpy").setLevel(logging.WARNING)
     threads = []

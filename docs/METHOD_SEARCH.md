@@ -53,3 +53,45 @@ some of these apps were in earlier sets. Each window gets new made-up applicatio
 - **Weak spot 1 is solved** if it also passes with 30% too few users expected. Half the users and 30% too many are reported.
 - **The forecast, the weights and our autoscaler are each worth having** if without them (for the last: `on_rate` with our plan and our top-up) late time is at least 10% longer at the same CPU, on average over the
   sets where that can be compared.
+
+### What came out: it passes, and two of the extra questions don't
+![Late time and CPU in the last simulated test](../simulation/last-test.png)
+
+Commit `03904a9`, raw numbers in [last-test.json](../simulation/last-test.json).
+
+| Traffic, pods start in | Late (s), ours against `on_rate` | CPU | Rule | With 30% too few users expected |
+| --- | --- | --- | --- | --- |
+| Busy apps, 5 s | 56 against 98 (-43%) | +1.5% | passes | -35%, CPU +0.4%, passes |
+| Busy apps, 15 s | 89 against 142 (-38%) | +2.4% | passes | -28%, CPU +1.3%, **misses 30%** |
+| Busy apps, 40 s | 143 against 235 (-39%) | +3.9% | passes | -27%, CPU +2.8%, **misses 30%** |
+| Other apps, 5 s | 49 against 132 (-63%) | +2.3% | passes | -54%, CPU +0.7%, passes |
+| Other apps, 15 s | 79 against 187 (-58%) | +3.8% | passes | -47%, CPU +2.0%, passes |
+| Other apps, 40 s | 133 against 292 (-54%) | +6.1% | passes | -43%, CPU +4.2%, passes |
+
+- **The method passes on all six sets**, for the first time.
+- **Weak spot 1 is much smaller but not solved by the rule.** With 30% too few users expected it used to be worse than Kubernetes. Now it is late 27-54% less, but two of six sets miss 30%. With half the users expected:
+  26-46% less. With 30% too many: 52-72% less, at most 8.4% more CPU.
+- **Weak spot 2 is solved here:** with 40 s of start-up, 39% and 54% less late time.
+- **The forecast is worth having.** Without it, late time at the same CPU is 29% longer on average: 41-49% on three of the four sets with 5 or 15 s of start-up and 24% on the other, but only 3-11% with 40 s.
+- **The request weights are not worth it on these applications:** 5% longer without them on average, where 10% was asked. They matter where rare requests are heavy. On the shop's logged traffic (used for
+  choosing, so not a test) they saved 8% CPU, and late time was 0 and 3 s with them, 0 and 5 s without. So weak spot 3 is gone, and the owner keeps the weights.
+- **Our autoscaler is not better than Kubernetes given our plan and our top-up.** `on_rate` with both was late 3% longer on average at the same CPU: 21-26% longer with 5 s of start-up, 1-18% shorter otherwise. So in
+  simulation most of the gain comes from the plan and the top-up, not from how we count and forecast. On the shop's logged traffic ours used 3-7% less CPU than it. This must be said in the paper, and the cluster runs must include it.
+- **Without the top-up** these settings would be late 7-39% longer than `on_rate`. They only work together with it.
+
+**Not covered by the simulation:** time lost inside Kubernetes, a node without free CPU, and work that waits for something other than CPU. Where pods have no CPU limit, they can borrow idle CPU without any of this.
+
+## Next: practice runs on the shop
+These replace the runs planned in [LAUNCH_PLAN.md](LAUNCH_PLAN.md). Twelve runs, about 2 hours 40 minutes, when the owner says so (`python3 tune.py run --plan`, from `shop/study`). Trials, never results. Patterns 6 and 7,
+each run twice:
+
+| Autoscaler | Setting | Why |
+| --- | --- | --- |
+| `elastic` | as tested above | the method |
+| `hpa_rate_topup` | 85%, with our plan and our top-up | is it our autoscaler, or only the plan and the top-up? |
+| `hpa_rate` | 85% | the best Kubernetes setting so far, on the same night |
+
+**Fixed before the runs.** The method is worth judging if its mean poor service is at least 30% and 10 s below both `hpa_rate` of that night and `prophet` (28 s in the earlier trials), with at most 10% more CPU than either. How it compares with
+`hpa_rate_topup` is reported either way. The recorder counts every pod at the CPU it may use at that second, so a top-up isn't free. A run is invalid if more than one in ten changes of CPU fails.
+
+The judged runs need traffic patterns that no version was chosen on. The later simulations for the launch plan used all 17 newer patterns in `patterns.json`, so new ones have to be made.

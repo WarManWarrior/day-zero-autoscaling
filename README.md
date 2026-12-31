@@ -14,8 +14,8 @@ release it was short for 423 s, against 41.6 s. A second round to fix that is re
 but service got worse. After a correction, our method without its forecast was level with the best competitors, and the forecast didn't help.
 Trials choose settings and are never results. See the [trials](pilot/results/shop-tuning-trials/README.md), [the first changes](docs/CPU_FIX.md) and [the second application](docs/SECOND_APP.md).
 
-**Newest version (31 December):** a [launch plan](docs/LAUNCH_PLAN.md), worked out from expected users, request costs and pod start-up time, with a look-ahead on all requests together. Only simulated so far: within the CPU
-limit in all six cases of its last test and clearly less late work in five, so it narrowly missed its rule. Practice runs on the shop come next.
+**Newest version (31 December):** a [launch plan](docs/LAUNCH_PLAN.md), request weights and a forecast decide how many pods run, and [running pods get more CPU during a rush](docs/METHOD_SEARCH.md). Only simulated so far: it
+passed its last test in all six cases (38-63% less late work than Kubernetes by request rate, at most 6% more CPU). Kubernetes given the same plan and extra CPU did about as well. Practice runs on the shop come next.
 
 ![Time short of capacity and CPU used, every pilot run](pilot/results/graphs/summary.png)
 

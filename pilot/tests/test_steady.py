@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
-from day_zero import CostLearner, Crowd, DayZeroPolicy, FullPods, LaunchPlan, ReplicaLimits, RouteCosts, megabytes, parse_answered
+from day_zero import CostLearner, Crowd, DayZeroPolicy, FullPods, LaunchPlan, TopUp, ReplicaLimits, RouteCosts, megabytes, parse_answered
 
 COSTS = RouteCosts({"a": 0.01, "b": 0.05}, pod_cores=0.5, startup_seconds=10)
 
@@ -164,3 +164,34 @@ def test_look_ahead_follows_the_crowd_fades_and_stops_at_what_was_expected():
     assert crowd.read(5, {"a": 150}, 15)[1] == pytest.approx((150 + 10 * 10 * (1 - 0.22313)) / 150, rel=1e-3)
     assert crowd.read(5, {"a": 390}, 15)[1] == pytest.approx(400 / 390)
     assert crowd.read(5, {"a": 100}, 15)[1] == 1.0 and crowd.read(5, {"a": 0}, 15)[1] == 1.0
+
+
+def test_top_up_gives_cpu_at_once_within_limits_and_takes_it_back_later():
+    costs, top_up = RouteCosts({"a": 0.01}, 0.5, 15, top_up=3.0), TopUp()
+    assert top_up.size(0, 0.4, 0, 1, costs) == 1                          # enough as it is
+    assert top_up.size(1, 0.63, 0, 1, costs) == pytest.approx(1.3)        # in steps of a tenth, upwards
+    assert top_up.size(2, 0.4, 0.4, 1, costs) == pytest.approx(1.3)       # unanswered work counts too, and nothing is given back yet
+    assert top_up.size(3, 5.0, 0, 1, costs) == 2                          # never more than twice
+    assert top_up.size(4, 5.0, 0, 12, costs) == 2 and top_up.size(9, 0.4, 0, 1, costs) == 1
+    assert TopUp().size(0, 5.0, 0, 1, RouteCosts({"a": 0.01}, 1.0, 15)) == 1      # a pod that can't use more never gets more
+
+
+def test_elastic_learns_when_more_users_come_than_expected():
+    policy = DayZeroPolicy.elastic(RouteCosts({"a": 0.01}, 0.2, 10), {"a": 100})
+    assert policy.decide(0, {"a": 0}, 1)["pods"] == 2                     # half of 80% of 1 core, in pods of 0.2
+    for t in range(5, 40, 5):
+        policy.decide(t, {"a": 200}, 10)
+    assert policy.plan.peak_rates["a"] == pytest.approx(220) and policy.crowd.peak_rates == policy.plan.peak_rates
+    policy.decide(40, {"a": 20}, 10)
+    assert policy.plan.peak_rates["a"] == pytest.approx(220)
+    plain = DayZeroPolicy.planned(RouteCosts({"a": 0.01}, 0.2, 10), {"a": 100})
+    plain.decide(0, {"a": 200}, 1)
+    assert plain.plan.peak_rates["a"] == 100 and plain.cpu_now(0, {"a": 200}, {}, 1) == 1
+
+
+def test_a_clump_of_rare_requests_gets_cpu_but_no_pod():
+    costs = RouteCosts({"common": 1e-6, "rare": 1.5}, 0.5, 15, top_up=2.0)
+    policy = DayZeroPolicy.elastic(costs, {"common": 200.0, "rare": 0.2})
+    policy.decide(0, {"common": 200, "rare": 0.2}, 1)
+    clump = {"common": 200.0, "rare": 0.6}
+    assert policy.decide(5, clump, 1)["pods"] == 1 and policy.cpu_now(5, clump, {"rare": 1}, 1) == 2

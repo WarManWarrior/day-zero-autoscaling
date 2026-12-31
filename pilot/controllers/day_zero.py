@@ -727,6 +727,11 @@ class DayZeroController:
             self.log("check_error", error=f"{type(exc).__name__}: {exc}")
             return False, False
 
+    def watch(self) -> None:
+        """Instead of tick(), when another autoscaler decides the number of pods and only top_up() is ours."""
+        self._time_new_pods()
+        self.log("decision", ready=len(self._ready))
+
     def tick(self) -> int | None:
         """Read, decide and scale once. Returns the new pod count if it changed."""
         self._reload_costs()

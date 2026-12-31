@@ -17,7 +17,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 OUT, TICKETS = study.KIT / "results/shop-tuning-trials", study.KIT / "results/train-ticket-check"
 NAMES = {"steady": "Ours, CPU fix", "steady_reactive": "Ours, CPU fix,\nno forecast", "hpa_rate": "Kubernetes, request rate", "hpa_cpu": "Kubernetes, CPU",
          "prophet": "Prophet", "relief": "Ours, corrected", "relief_reactive": "Ours, corrected,\nno forecast", "ours": "Ours before the CPU fix",
-         "planned": "Ours, launch plan", "hpa_rate_plan": "Kubernetes, request rate,\nwith our launch plan"}
+         "planned": "Ours, launch plan", "hpa_rate_plan": "Kubernetes, request rate,\nwith our launch plan",
+         "elastic": "Ours, CPU top-up", "hpa_rate_topup": "Kubernetes, request rate,\nwith our plan and top-up"}
 SHOP = "Application: e-commerce shop (12 services), up to 600 users, Azure traffic patterns 6 and 7, first launch.  TRIAL RUNS, NOT RESULTS"
 POOR, CPU = f"Seconds of poor service, of {study.WINDOW}", "CPU set aside (core-seconds)"
 MARKS = "o", "D"
@@ -61,7 +62,7 @@ def compared(found):
     for i, label in enumerate((POOR, CPU + ", all services")):
         ax, top = axes[i], max(r[i] for k in rows for r in found[k].values()) or 1
         for y, key in enumerate(reversed(rows)):
-            mean, shade = st.mean(r[i] for r in found[key].values()), plot.BLUE if key[0].startswith(("ours", "steady", "relief", "planned")) else plot.OTHER
+            mean, shade = st.mean(r[i] for r in found[key].values()), plot.BLUE if key[0].startswith(("ours", "steady", "relief", "planned", "elastic")) else plot.OTHER
             ax.plot([mean, mean], [y - 0.3, y + 0.3], color=plot.INK, linewidth=2, label="Mean" if y == 0 else None)
             for p, mark in zip(PATTERNS, MARKS):
                 ax.plot(found[key][p][i], y, mark, color=shade, markersize=8, markeredgecolor="white", label=f"Pattern {p}" if y == 0 else None)

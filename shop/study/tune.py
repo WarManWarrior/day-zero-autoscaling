@@ -25,8 +25,8 @@ PATTERNS = [6, 7]                                       # the first two apps' pa
 GRID = {"steady": [0.75, 0.85, 0.95], "steady_reactive": [0.75, 0.85, 0.95], "hpa_rate": [0.65, 0.75, 0.85], "hpa_cpu": [0.60, 0.70, 0.80],
         "prophet": [0.60, 0.70, 0.80]}
 ADDED = {"relief": GRID["steady"], "relief_reactive": GRID["steady"]}         # changed after the first six trials: `run --added`, docs/TRIALS.md
-PLAN = {"planned": [0.30, 0.60], "hpa_rate_plan": [0.85]}     # the launch plan, twice each: `run --plan`, docs/LAUNCH_PLAN.md. For `planned`, the
-PLAN_ROUNDS = [HERE / f"trials/plan-{n}" for n in (1, 2)]     # setting is the share of the busiest moment that is always kept ready
+PLAN = {"elastic": [0.50], "hpa_rate_topup": [0.85], "hpa_rate": [0.85]}      # twice each: `run --plan`, docs/METHOD_SEARCH.md. For `elastic`, the
+PLAN_ROUNDS = [HERE / f"trials/elastic-{n}" for n in (1, 2)]     # setting is the share of the busiest moment that is always kept ready
 REFERENCE = ("ours", 0.75)                              # the method before the CPU fix, exactly as judged. Shown, never tuned
 MAX_CPU, TIE = 1.35, 5                                  # the pilot's tuning rule (campaign.choose)
 RUN_SECONDS = 15 * 60                                   # a run takes about 13 minutes
@@ -188,7 +188,7 @@ def main():
     ap.add_argument("what", choices=["list", "run", "stop", "report"])
     ap.add_argument("--until", type=datetime.fromisoformat, help="with the time zone, for example 2026-12-31T07:15+05:30")
     ap.add_argument("--added", action="store_true", help="the runs added later (docs/TRIALS.md), not the first plan's")
-    ap.add_argument("--plan", action="store_true", help="the runs with the launch plan (docs/LAUNCH_PLAN.md)")
+    ap.add_argument("--plan", action="store_true", help="the runs with the CPU top-up (docs/METHOD_SEARCH.md)")
     a = ap.parse_args()
     if a.what == "run":
         if a.until and not a.until.tzinfo:

@@ -33,6 +33,7 @@ ARMS, PATTERNS, USERS = ["ours", "reactive_costs", "hpa_rate", "hpa_cpu", "proph
 MAX_PODS, WINDOW, BIN = 8, 600, 5
 POOR_SHARE, POOR_LEAST = 0.05, 2                        # five seconds are poor if more than this share of one kind's requests was, and
 KINDS = "light", "login", "heavy"                       # at least two: one slow request among a few photos is chance
+NEEDS_PEAK = "planned", "elastic", "top_up_only"         # autoscalers that are told how many users to expect
 HPA_CPU, HPA_RATE = 0.80, 0.75                          # shares of one pod: the pilot's tuned settings
 NODE, NETWORK = "k3d-pilot-server-0", "k3d-pilot"
 LOAD_CPUS, SCALER_CPUS = os.environ.get("LOAD_CPUS", "10-11"), os.environ.get("SCALER_CPUS", "12-13")      # apart: 12 Prophets are busy
@@ -196,7 +197,8 @@ def rate_target(costs, share=HPA_RATE):
 
 def scalers(arm, costs, share=None):
     """The Kubernetes objects of the two ordinary autoscalers, one per service, with the pilot's behaviour. `share`: another target than the pilot's."""
-    plan, arm = arm.endswith("_plan"), arm.removesuffix("_plan")
+    top_up = arm.endswith("_topup")             # the plan of `elastic`: half of 80% of the expected users
+    plan, arm = arm.endswith(("_plan", "_topup")), arm.removesuffix("_plan").removesuffix("_topup")
     share = share or {"hpa_cpu": HPA_CPU, "hpa_rate": HPA_RATE}[arm]
     behaviour = {"scaleUp": {"stabilizationWindowSeconds": 0, "policies": [{"type": "Pods", "value": 12, "periodSeconds": 5}]},
                  "scaleDown": {"stabilizationWindowSeconds": 60, "policies": [{"type": "Percent", "value": 100, "periodSeconds": 5}]}}
@@ -204,7 +206,7 @@ def scalers(arm, costs, share=None):
         least = 1
         if plan:            # the smallest number of pods our launch plan gives an idle service, and nothing else of our method
             priced = RouteCosts(c["cpu_seconds"], c["pod_cores"], c["startup_seconds"])
-            least = min(MAX_PODS, math.ceil(LaunchPlan(peak_rates(), share=0.6).pods({}, c["startup_seconds"] + 5, priced, MAX_PODS) - 1e-9))
+            least = min(MAX_PODS, math.ceil(LaunchPlan(peak_rates(), share=0.4 if top_up else 0.6, rise=0.0016 if top_up else 0.005).pods({}, c["startup_seconds"] + 5, priced, MAX_PODS) - 1e-9))
         meta, ref = {"name": s, "namespace": "shop"}, {"apiVersion": "apps/v1", "kind": "Deployment", "name": s}
         if arm == "hpa_cpu":
             # An amount, not a percentage: percentages are of the CPU a pod requests, which is set low here (see deploy).
@@ -244,22 +246,23 @@ def start(arm, out, costs, setting=None):
             kubectl("-n", "shop", "rollout", "status", f"deploy/{s}", "--timeout=300s")
     elif arm.startswith("hpa_"):
         kubectl("apply", "-f", "-", give=json.dumps({"apiVersion": "v1", "kind": "List", "items": list(scalers(arm, costs, setting))}))
-    else:
+    if arm.endswith("_topup") or not arm.startswith(("hpa_", "fixed")):
+        ours, setting = ("top_up_only", None) if arm.endswith("_topup") else (arm, setting)
         (HERE / ".kube").mkdir(mode=0o700, exist_ok=True)
         config = re.sub(r"server: .*", f"server: https://{NODE}:6443", sh("k3d", "kubeconfig", "get", "pilot"))
         (HERE / ".kube/config").write_text(config)
         sh("docker", "run", "-d", "--name", "pilot-scaler", "--network", NETWORK, "--cpuset-cpus", SCALER_CPUS, "-v", f"{HERE}/.kube:/kube:ro",
            "-v", f"{out}:/out", "-v", f"{HERE}:/study:ro", "-v", f"{KIT}/controllers:/code:ro", "-e", "PYTHONPATH=/code", "-e", "PYTHONDONTWRITEBYTECODE=1",
-           "pilot-controllers", "python", "/study/scaler.py", arm, "--costs", "/out/costs.json", "--max-pods", str(MAX_PODS),
+           "pilot-controllers", "python", "/study/scaler.py", ours, "--costs", "/out/costs.json", "--max-pods", str(MAX_PODS),
            "--metrics-url", f"http://{NODE}:30404/metrics", "--namespace", "shop", "--front-door", "r_storefront_", *(["--target", str(setting)] if setting else []),
-           *(["--peak-rates", "/out/peak.json"] if arm == "planned" else []))
+           *(["--peak-rates", "/out/peak.json"] if ours in NEEDS_PEAK else []))
 
 
 def record(path, stop):
-    """Once a second: pods holding CPU, per service. Ready pods in brackets are for the graphs."""
+    """Once a second, per service: pods holding CPU, ready pods (for the graphs), and the CPU all of them may use, which a top-up changes."""
     with path.open("w", newline="") as f:
         out = csv.writer(f)
-        out.writerow(["epoch", *(f"{s}_{k}" for s in manifests.SERVICES for k in ("held", "ready"))])
+        out.writerow(["epoch", *(f"{s}_{k}" for s in manifests.SERVICES for k in ("held", "ready", "millicores"))])
         while not stop.is_set():
             now = time.time()
             try:
@@ -299,7 +302,14 @@ def tally(pods, service):
     mine = [p for p in pods if p["metadata"]["labels"].get("app") == service and p["status"].get("phase") not in ("Succeeded", "Failed")]
     ready = [p for p in mine if "deletionTimestamp" not in p["metadata"]
              and any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", []))]
-    return len(mine), len(ready)
+    return len(mine), len(ready), sum(map(millicores, mine))
+
+
+def millicores(pod):
+    """The larger of the CPU limit asked for and the one in force, so that CPU not yet given back still counts."""
+    asked = pod["spec"]["containers"][0]["resources"]["limits"]["cpu"]
+    now = [c.get("resources", {}).get("limits", {}).get("cpu") for c in pod["status"].get("containerStatuses", [])]
+    return round(1000 * max(cores(x) for x in [asked, *now] if x))
 
 
 def one_run(out, arm, pattern, setting=None):
@@ -309,8 +319,11 @@ def one_run(out, arm, pattern, setting=None):
     out.mkdir(parents=True)
     out.chmod(0o777)
     costs = json.loads(COSTS.read_text())
+    if arm == "elastic" or arm.endswith("_topup"):
+        # A pod of this shop is one Python process, which can't use more than one whole processor.
+        costs = {s: {**c, "top_up": min(2.0, 1 / c["pod_cores"])} for s, c in costs.items()}
     (out / "costs.json").write_text(json.dumps(costs))
-    if arm == "planned" or arm.endswith("_plan"):
+    if arm in NEEDS_PEAK or arm.endswith(("_plan", "_topup")):
         (out / "peak.json").write_text(json.dumps(peak_rates()))
     judged = KIT / f"traces/launch-{pattern}.json"      # patterns 1 to 5; the others are for trials
     shutil.copy(judged if judged.exists() else HERE / f"patterns/launch-{pattern}.json", out / "pattern.json")
@@ -359,8 +372,11 @@ def broken(out, arm):
         ok = [h for h in found if any(c["type"] == "ScalingActive" and c["status"] == "True" for c in h["status"].get("conditions", []))]
         if len(ok) != len(manifests.SERVICES):
             return f"only {len(ok)} of {len(manifests.SERVICES)} Kubernetes autoscalers had a working metric at the end"
-    elif arm != "fixed":
+    if arm.endswith("_topup") or not arm.startswith(("hpa_", "fixed")):
         lines = [json.loads(x) for x in (out / "scaler.log").read_text().splitlines() if x.startswith("{")]
+        done = [x["event"] for x in lines]
+        if done.count("top_up_error") > 0.1 * done.count("top_up"):
+            return f"{done.count('top_up_error')} changes of CPU failed, {done.count('top_up')} worked"
         for s in manifests.SERVICES:
             times = [0, *(x["time"] - began for x in lines if x["service"] == s and x["event"] == "decision" and 0 < x["time"] - began < WINDOW), WINDOW]
             gap = max(b - a for a, b in zip(times, times[1:]))
@@ -401,7 +417,8 @@ def held_cpu(out):
     for t in range(WINDOW):
         r = next(rows[t - k] for k in range(6) if t - k in rows)
         for s, (cpu, _, _) in manifests.SERVICES.items():
-            cores[s] += int(r[f"{s}_held"]) * cpu / 1000
+            # Runs before the top-up existed have no such column: every pod then had its usual CPU.
+            cores[s] += int(r.get(f"{s}_millicores") or int(r[f"{s}_held"]) * cpu) / 1000
     return cores
 
 

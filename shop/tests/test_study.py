@@ -172,3 +172,26 @@ def test_planned_gets_the_plan_and_its_share(monkeypatch, tmp_path):
             pods[share, s] = made["p"].decide(0, dict.fromkeys(c["cpu_seconds"], 0.0), 1)["pods"]
     assert {s for s in costs if pods[0.3, s] > 1} == set()
     assert {s for s in costs if pods[0.6, s] > 1} == {"storefront", "photos", "reports"}
+
+
+def test_extra_cpu_counts_until_it_is_given_back():
+    pod = {"spec": {"containers": [{"resources": {"limits": {"cpu": "500m"}}}]}, "status": {}}
+    assert study.millicores(pod) == 500
+    pod["status"] = {"containerStatuses": [{"resources": {"limits": {"cpu": "1"}}}]}
+    assert study.millicores(pod) == 1000
+
+
+def test_elastic_and_the_top_up_beside_kubernetes(monkeypatch, tmp_path):
+    made = {}
+    monkeypatch.setattr(scaler, "DayZeroController", type("C", (), {
+        "_http_get": None, "watch": "watch", "tick": "tick", "__init__": lambda s, policy, **kw: made.update(p=policy, c=s), "run": lambda s: None}))
+    (tmp_path / "peak.json").write_text(json.dumps(study.peak_rates()))
+    a = type("A", (), {"max_pods": 8, "target": 0.5, "metrics_url": "", "namespace": "n", "front_door": "r_", "peak_rates": tmp_path / "peak.json"})
+    costs, least = json.loads(study.COSTS.read_text()), {}
+    for s, c in costs.items():
+        scaler.cost_based("elastic", s, c, a, None, None, None)
+        assert made["c"].tick == "tick" and made["p"].relief is None and made["p"].top_up
+        least[s] = made["p"].decide(0, dict.fromkeys(c["cpu_seconds"], 0.0), 1)["pods"]
+        scaler.cost_based("top_up_only", s, c, a, None, None, None)
+        assert made["c"].tick == "watch" and made["p"].top_up
+    assert least == {o["metadata"]["name"]: o["spec"]["minReplicaCount"] for o in study.scalers("hpa_rate_topup", costs)}
