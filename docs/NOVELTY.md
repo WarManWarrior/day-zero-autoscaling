@@ -3,6 +3,10 @@
 On 31 December the owner made novelty the main goal: remove what weakens it, and still fix the weak spots (sudden rushes, pods that start slowly, more users than planned, CPU).
 This page says what was removed, what replaced it, what published work already does, and what we may claim. **Everything measured here is simulation. Nothing on this page has run on a cluster.**
 
+**Read this first.** A [third simulated test](SLOWDOWN.md) corrects part of what follows. Its users wait for slow pages, as real ones do, and pods slow each other down. The method still beats ordinary Kubernetes in all 18 cases, but its lead over
+*Kubernetes with our launch pods and top-up* shrinks from 73% to between 86% and 6%, and that combination wins when pods take 40 s to start. So the contribution is **what is worked out before launch**. The live forecast adds to it only in some conditions.
+The settings also changed: 2 times the average miss instead of 2.2, 80% of the expected users, less work per pod as pods are added, and an alarm for full pods.
+
 ## What was wrong
 The method before this one ([METHOD_SEARCH.md](METHOD_SEARCH.md), `DayZeroPolicy.elastic`) passed its simulated test because running pods got more CPU during a rush. That idea is published (Themis, Autothrottle), and ordinary
 Kubernetes with our launch plan and that top-up did about as well as our autoscaler. So the gain wasn't ours. The first step was to take the CPU top-up out and
@@ -107,9 +111,11 @@ the first two may look the same**; the difference should show on applications wi
 | Request weights n / (n + 20) | shrinking small samples towards an expected value is old statistics. Weighting by how often something is called is in the IBM patent, for services in a performance estimate | its use for rare, heavy requests in an autoscaler, starting from the mix expected at launch |
 | Correcting expected users from the first arrivals | [call centres](https://arxiv.org/abs/0807.4071) do it within a day | its use here |
 | CPU top-up in place | [Themis](https://arxiv.org/abs/2407.14843), [Autothrottle](https://arxiv.org/abs/2212.12180), Kubernetes 1.35 | **nothing. Borrowed, and always credited** |
+| Less work per pod as pods or load grow | Gunther's scalability law, Erms, Grad ([search](LITERATURE_SEARCH.md)) | nothing. Only its place in a plan made before launch |
 | All of it for a service without history | not found | **the combination** |
 
-This was a targeted search, not a systematic review. Read in part or as answers about the full text: BACC, ADAPT, the language-model study. Read in full on 31 December: Launch-Aware Predictive Autoscaling, Panorama and the IBM patent, each compared below.
+The table began as a targeted search. A [systematic search](LITERATURE_SEARCH.md) of OpenAlex, Crossref and arXiv followed on 31 December. It didn't find the combination either. The closest new work is AGAR (October 2026), which shares our costs per kind of request and look-ahead by start-up time, but learns them from a
+running application. Library databases still have to be searched by hand. Read in part or as answers about the full text: BACC, ADAPT, the language-model study. Read in full on 31 December: Launch-Aware Predictive Autoscaling, Panorama and the IBM patent, each compared below.
 
 ### The closest by title: Launch-Aware Predictive Autoscaling
 Yarra et al., "[Launch-Aware Predictive Autoscaling: Provisioning Ahead of Scheduled Load Spikes with Non-Stationary Extreme Value Regression](https://www.researchgate.net/publication/414824592_Launch-Aware_Predictive_Autoscaling_Provisioning_Ahead_of_Scheduled_Load_Spikes_with_Non-Stationary_Extreme_Value_Regression)", Liberte Journal 13(12), 2025, pp. 730-735. Read in full on 31 December 2026. It reads the calendar of
@@ -166,18 +172,17 @@ numbers, on its own cluster, for a system already trained; they can't be set bes
 
 ## What we may claim
 **If cluster runs agree:** "For a service with no traffic history, an autoscaler can be seeded before launch with expected users, per-request CPU costs, the expected mix of requests and the start-up time, and corrected by live traffic from the first seconds of the launch. It leaves less late
-work than request-rate scaling at similar CPU, even when that is given the same launch pods and the same in-place CPU." We found no published work that does this.
+work than request-rate scaling at similar CPU." We found no published work that does this.
 
-**Not:** that preparing capacity before a known launch is new; that estimating CPU per API call before release, planning scaling from it or weighting by call frequency is new; that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; or anything as a result before the cluster has shown it.
+**Withdrawn on 31 December:** "even when that is given the same launch pods and the same in-place CPU". The [third test](SLOWDOWN.md) doesn't support it when the whole machine slows down or pods start slowly. The honest wording is that most of the gain comes from the preparation, and that ordinary Kubernetes can use that
+preparation too. That is good for the paper: it makes the preparation useful beyond our own autoscaler.
+
+**Not:** that the request weights make the difference (about 2% CPU, no less late time); that preparing capacity before a known launch is new; that estimating CPU per API call before release, planning scaling from it or weighting by call frequency is new; that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; or anything as a result before the cluster has shown it.
 
 ## Which comparisons are fair
 - **Competitors**, which people can use today: Kubernetes by request rate, Kubernetes by CPU, Prophet. The success rule is judged against the best of them.
 - **What belongs to us:** Kubernetes with our launch pods and our top-up. Nobody ships it, so it is no competitor. It is always reported, because it shows whether our autoscaler is needed at all.
 - **Which part does what:** our method with a constant room, without request weights, without the top-up.
 
-## Next: practice runs on the shop
-These replace the runs in [METHOD_SEARCH.md](METHOD_SEARCH.md). Twelve runs, about 2 hours 40 minutes, when the owner says so (`python3 tune.py run --plan`, from `shop/study`). Trials, never results. Patterns 6 and 7, each twice:
-`seeded` (2.2 times its average miss), `hpa_rate_topup` (85%, with our launch pods and our top-up) and `hpa_rate` (85%).
-
-**Fixed before the runs.** The method is worth judging if its mean poor service is at least 30% and 10 s below both `hpa_rate` of that night and `prophet` (28 s in the earlier trials), with at most 10% more CPU than either. How it compares with `hpa_rate_topup` is reported
-either way. A run is invalid if more than one in ten changes of CPU fails. The judged runs need new traffic patterns.
+## Next
+A measurement and twelve practice runs on the shop: [plan and pass mark](PRACTICE_RUNS.md).

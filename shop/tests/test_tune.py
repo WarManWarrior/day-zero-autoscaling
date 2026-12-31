@@ -91,6 +91,7 @@ def test_added_runs_mirror_the_first_plan():
 
 def test_plan_runs_come_twice_and_stop_safely(place, monkeypatch):
     monkeypatch.setattr(tune, "PLAN_ROUNDS", [place / "a", place / "b"])
+    monkeypatch.setattr(tune.study, "SLOWDOWN", tune.study.COSTS)     # any file that is there: the plan refuses to start without it
     monkeypatch.setattr(tune.study, "sh", lambda *a, **k: None)
     monkeypatch.setattr(tune.study, "say", print, raising=False)
     ran = []

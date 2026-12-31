@@ -8,6 +8,7 @@ Same source and licence as pilot/traces.py. Writes ten-minute windows that start
 - last.json: as fresh.json, but from 2,000 and 700 calls, because few busy windows were left. None overlaps another or one in fine.json or fresh.json.
 - next.json: as last.json, from 1,000 and 400 calls. None overlaps any of the above.
 - final.json: as next.json, from 1,000 and 300 calls and up to eight for each app. None overlaps any of the above.
+- slowdown.json: as final.json, from 700 and 200 calls. None overlaps any of the above.
 """
 import bisect
 import collections
@@ -69,7 +70,10 @@ def main():
     seen = seen + upcoming
     final = both(windows({a: t for a, t in calls.items() if a[:8] in busy}, random.Random(77), 1000, after=1200, used=seen, smooth=True, each=8),
                  windows({a: t for a, t in calls.items() if a[:8] not in busy}, random.Random(78), 300, 3000, 1200, smooth=True, used=seen, each=8))
-    for name, rows in (("fine", fine), ("fresh", both(again, others)), ("last", last), ("next", upcoming), ("final", final)):
+    seen = seen + final
+    slowdown = both(windows({a: t for a, t in calls.items() if a[:8] in busy}, random.Random(79), 700, after=1200, used=seen, smooth=True, each=8),
+                    windows({a: t for a, t in calls.items() if a[:8] not in busy}, random.Random(80), 200, 3000, 1200, smooth=True, used=seen, each=8))
+    for name, rows in (("fine", fine), ("fresh", both(again, others)), ("last", last), ("next", upcoming), ("final", final), ("slowdown", slowdown)):
         (Path(__file__).parent / f"{name}.json").write_text("[\n" + ",\n".join(json.dumps(x) for x in rows) + "\n]\n")
         print(name, len(rows))
 

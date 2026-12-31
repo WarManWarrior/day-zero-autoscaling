@@ -15,7 +15,8 @@ Both use the pilot's code from pilot/controllers. What differs from the pilot:
   expect of each kind at the busiest moment. Not yet run on a cluster.
 - elastic: planned, but running pods get more CPU during a rush, and more users than expected are no surprise (docs/METHOD_SEARCH.md). Needs --peak-rates
   too, and `top_up` in the costs file: how many times its usual CPU a pod can use. Not yet run on a cluster.
-- seeded: one forecast, seeded before launch and corrected by live traffic, with elastic's top-up as a helper (docs/NOVELTY.md). The newest method. Needs the same
+- seeded: one forecast, seeded before launch and corrected by live traffic, with elastic's top-up as a helper (docs/NOVELTY.md), one more pod when all pods are
+  full, and costs that rise with the number of pods if the costs file has `cpu_factor` (docs/SLOWDOWN.md). The newest method. Needs the same
   as elastic. Not yet run on a cluster.
 - top_up_only: gives running pods more CPU, by the same rule but without its forecast, and never changes their number. For an ordinary autoscaler beside it.
 - prophet: this service's CPU use, and its own CPU limit.
@@ -61,11 +62,10 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
     elif arm in ("elastic", "top_up_only"):
         peak = json.loads(a.peak_rates.read_text())
         plan = {"plan": LaunchPlan({r: v * 0.8 for r, v in peak.items()}, share=a.target, rise=0.002)} if a.target and arm == "elastic" else {}
-        # No `relief`: a pod with extra CPU always looks full to it.
         policy = DayZeroPolicy.elastic(loaded, peak, limits=limits, learner=CostLearner(low=1.0) if arm == "elastic" else None, **plan)
     elif arm == "seeded":
         misses = {"misses": Misses(times=a.target)} if a.target else {}
-        policy = DayZeroPolicy.seeded(loaded, json.loads(a.peak_rates.read_text()), limits=limits, learner=CostLearner(low=1.0), **misses)
+        policy = DayZeroPolicy.seeded(loaded, json.loads(a.peak_rates.read_text()), limits=limits, learner=CostLearner(low=1.0), relief=FullPods(), **misses)
     elif arm in STEADY:
         relief = arm.startswith("relief")
         policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(low=1.0) if relief else CostLearner(),

@@ -186,12 +186,33 @@ def test_seeded_and_the_top_up_beside_kubernetes(monkeypatch, tmp_path):
     monkeypatch.setattr(scaler, "DayZeroController", type("C", (), {
         "_http_get": None, "watch": "watch", "tick": "tick", "__init__": lambda s, policy, **kw: made.update(p=policy, c=s), "run": lambda s: None}))
     (tmp_path / "peak.json").write_text(json.dumps(study.peak_rates()))
-    a = type("A", (), {"max_pods": 8, "target": 2.2, "metrics_url": "", "namespace": "n", "front_door": "r_", "peak_rates": tmp_path / "peak.json"})
+    a = type("A", (), {"max_pods": 8, "target": 2.0, "metrics_url": "", "namespace": "n", "front_door": "r_", "peak_rates": tmp_path / "peak.json"})
     costs, least = json.loads(study.COSTS.read_text()), {}
     for s, c in costs.items():
         scaler.cost_based("seeded", s, c, a, None, None, None)
-        assert made["c"].tick == "tick" and made["p"].relief is None and made["p"].top_up
+        assert made["c"].tick == "tick" and made["p"].relief and made["p"].top_up
         least[s] = made["p"].decide(0, dict.fromkeys(c["cpu_seconds"], 0.0), 1)["pods"]
         scaler.cost_based("top_up_only", s, c, a, None, None, None)
         assert made["c"].tick == "watch" and made["p"].top_up
     assert least == {o["metadata"]["name"]: o["spec"]["minReplicaCount"] for o in study.scalers("hpa_rate_topup", costs)}
+
+
+def test_slowdown_is_measured_against_the_costs_file_and_never_falls():
+    import capacity
+    costs = {"storefront": {"cpu_seconds": {}, "pod_cores": 0.5, "loaded_factor": 2.0}, "photos": {"cpu_seconds": {}, "pod_cores": 0.5}}
+    alone = {"storefront": {"r_a": 0.01}, "photos": {"r_b": 0.1}}
+
+    def row(users, pods, cpu, requests):
+        return {"step": f"shop-{users}", "users": users, "pods": {"storefront": pods, "photos": 1}, "cpu": {"storefront": cpu, "photos": 0.1},
+                "seconds": {"storefront": 100, "photos": 100}, "idle": {"storefront": 0.01, "photos": 0}, "answered": {"r_a": requests, "r_b": 1}}
+    rows = [row(600, 3, 135, 6000), row(150, 1, 31, 1500), row(300, 2, 80, 3000)]      # 132/120, 30/30 and 78/60, without the idle use
+    assert capacity.cpu_factor(rows, "storefront", costs, alone) == [[1, 1.0], [2, 1.3], [3, 1.3]]
+    assert capacity.cpu_factor(rows, "photos", costs, alone) == [[1, 1.0]]              # one photo says nothing
+
+
+def test_capacity_steps_fit_the_machine():
+    import capacity
+    costs = json.loads(study.COSTS.read_text())
+    for _, users, front, burned, size in capacity.STEPS:
+        pods = capacity.pods_for(costs, users) | ({"storefront": front} if front else {})
+        assert sum(n * costs[s]["pod_cores"] for s, n in pods.items()) * 0.8 + burned + (size - 1) * 0.5 <= 10

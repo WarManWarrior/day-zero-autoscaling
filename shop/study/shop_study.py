@@ -27,7 +27,7 @@ KIT = HERE.parents[1] / "pilot"
 sys.path[:0] = [str(HERE.parent), str(KIT), str(KIT / "controllers")]
 import judge  # noqa: E402  (the pilot's limits and verdict)
 import manifests  # noqa: E402
-from day_zero import DayZeroPolicy, LaunchPlan, RouteCosts, cores, megabytes  # noqa: E402
+from day_zero import DayZeroPolicy, LaunchPlan, ReplicaLimits, RouteCosts, cores, megabytes  # noqa: E402
 
 ARMS, PATTERNS, USERS = ["ours", "reactive_costs", "hpa_rate", "hpa_cpu", "prophet"], [1, 2, 3, 4, 5], 600
 MAX_PODS, WINDOW, BIN = 8, 600, 5
@@ -38,6 +38,7 @@ HPA_CPU, HPA_RATE = 0.80, 0.75                          # shares of one pod: the
 NODE, NETWORK = "k3d-pilot-server-0", "k3d-pilot"
 LOAD_CPUS, SCALER_CPUS = os.environ.get("LOAD_CPUS", "10-11"), os.environ.get("SCALER_CPUS", "12-13")      # apart: 12 Prophets are busy
 COSTS, STATE = HERE / "costs.json", HERE / "order.json"
+SLOWDOWN = HERE / "trials/capacity/costs.json"
 RESULTS = KIT / "results/real-traffic-shop"
 # load.js's actions and shares: action -> front-door paths it asks for
 ACTIONS = {"home": ["/"], "shelf": ["/"], "currency": ["/currency"], "product": ["/product"], "search": ["/search"], "add": ["/cart/add"],
@@ -205,8 +206,11 @@ def scalers(arm, costs, share=None):
     for s, c in costs.items():
         least = 1
         if plan:            # the smallest number of pods our launch plan gives an idle service, and nothing else of our method
-            priced = RouteCosts(c["cpu_seconds"], c["pod_cores"], c["startup_seconds"])
-            ours = DayZeroPolicy.seeded(priced, peak_rates()).plan if top_up else LaunchPlan(peak_rates(), share=0.6)
+            priced = RouteCosts(c["cpu_seconds"], c["pod_cores"], c["startup_seconds"], tuple((n, f) for n, f in c.get("cpu_factor", [[1, 1.0]])))
+            ours = LaunchPlan(peak_rates(), share=0.6)
+            if top_up:
+                policy = DayZeroPolicy.seeded(priced, peak_rates(), limits=ReplicaLimits(n_max=MAX_PODS))
+                ours, priced = policy.plan, policy.costs
             least = min(MAX_PODS, math.ceil(ours.pods({}, c["startup_seconds"] + 5, priced, MAX_PODS) - 1e-9))
         meta, ref = {"name": s, "namespace": "shop"}, {"apiVersion": "apps/v1", "kind": "Deployment", "name": s}
         if arm == "hpa_cpu":
@@ -323,6 +327,9 @@ def one_run(out, arm, pattern, setting=None):
     if arm in ("elastic", "seeded") or arm.endswith("_topup"):
         # A pod of this shop is one Python process, which can't use more than one whole processor.
         costs = {s: {**c, "top_up": min(2.0, 1 / c["pod_cores"])} for s, c in costs.items()}
+        if SLOWDOWN.exists():                           # how much more a request costs when more of the shop is running (capacity.py)
+            slower = json.loads(SLOWDOWN.read_text())
+            costs = {s: {**c, "cpu_factor": slower[s]["cpu_factor"]} for s, c in costs.items()}
     (out / "costs.json").write_text(json.dumps(costs))
     if arm in NEEDS_PEAK or arm.endswith(("_plan", "_topup")):
         (out / "peak.json").write_text(json.dumps(peak_rates()))

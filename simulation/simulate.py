@@ -6,6 +6,7 @@
   python3 simulation/simulate.py plan        the launch plan on new applications whose pods start in 5, 15 and 40 s; writes plan.json
   python3 simulation/simulate.py next        the seeded forecast on unseen windows (docs/NOVELTY.md); writes next-test.json
   python3 simulation/simulate.py final       the same with the borrowed CPU top-up; writes final-test.json
+  python3 simulation/simulate.py slowdown    pods that slow each other down (docs/SLOWDOWN.md); writes slowdown.json
   python3 simulation/simulate.py learning    not simulated: tests cost learning on CPU readings saved in the pilot's real runs
 
 Our method is the real code from pilot/controllers/day_zero.py. The cluster, the ordinary autoscaler and most applications are made up.
@@ -32,18 +33,25 @@ FILLS = (0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90)
 
 
 # --- one service -------------------------------------------------------------------------------------------------------------------
-def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None, top_up=None):
+def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None, top_up=None, slowdown=None, think=None, worth=1.0):
     """series: [(second, {route: requests/s})]. Returns (CPU set aside in core-seconds, seconds in which work waits longer than `slow`
     or memory runs out).
     top_up(second, rates, waiting core-seconds, ready pods), asked every second with the counts of the last 5 s, says how many times its usual CPU
     a ready pod gets. It works after 1 s, giving it back takes 4 s, and all of it counts as CPU set aside.
+    slowdown(ready pods, rates): how many times its usual CPU a request really takes (pods share a machine). None: always 1.
+    think: seconds a user waits between two requests. Then users who wait for a slow answer ask for less, as on the cluster. None: they never do.
+    worth: how much more work a pod does with extra CPU. 1: twice the CPU, twice the work.
     A new pod serves after `boot`; a removed one holds its CPU for `linger`; an overloaded pod gets less done; callers give up in the end."""
     ready_at, leaving, waiting, held, late, was_late = [-1e9], [], 0.0, 0.0, 0.0, 0.0
     sizes = [1.0]                                           # of the last 4 s
     busy = []                                               # share of the ready pods' CPU in use, each second
-    for (t, rates), (t2, coming) in zip(series, series[1:]):
+    patience, rates = 1.0, series[0][1]
+    for (t, _), (t2, coming) in zip(series, series[1:]):
+        if patience < 1:
+            coming = {r: v * patience for r, v in coming.items()}
         if watch is not None:
-            watch["slow"], watch["use"] = late > was_late, st.mean(busy[-15:] or [0])
+            watch["slow"], watch["use"], watch["size"] = late > was_late, st.mean(busy[-15:] or [0]), sizes[-1]
+            watch["settled"] = t - max(ready_at) >= 15          # no pod is starting or has just become ready
         was_late = late
         n = decide(t, rates, len(ready_at))
         ready_at += [t + boot] * (n - len(ready_at))
@@ -52,12 +60,13 @@ def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None, top_up=No
             leaving += [t + linger] * (len(ready_at) - n)
             ready_at = ready_at[:n]
         memory = costs.pods_for_memory(coming, 1.0)             # more pods than are ready: they run out of memory
-        demand, h = costs.demand(coming), (t2 - t) / 5
+        usual, h = costs.demand(coming), (t2 - t) / 5
         for i in range(5):
             u = t + i * h
             leaving = [x for x in leaving if x > u]
             ready = max(1, sum(x <= u for x in ready_at))
-            serving = ready * costs.pod_cores * sizes[-1]
+            serving = ready * costs.pod_cores * (1 + worth * (sizes[-1] - 1))
+            demand = usual * slowdown(ready, coming) if slowdown else usual
             if top_up:
                 last_5 = {r: ((5 - i) * rates.get(r, 0.0) + i * coming.get(r, 0.0)) / 5 for r in {**rates, **coming}}
                 sizes = [*sizes, top_up(u, last_5, waiting, ready)][-5:]
@@ -69,6 +78,7 @@ def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None, top_up=No
                 held += (len(ready_at) + len(leaving) + ready * (max(sizes) - 1)) * costs.pod_cores * h
                 late += h * (waiting / serving > slow or memory > ready)
             waiting = min(waiting, max(slow, 3.0) * serving)
+        rates, patience = coming, think / (think + waiting / serving) if think else 1.0
     return held, late
 
 
@@ -444,7 +454,7 @@ NEXT_SETS = {"busy apps": (101, 9), "other apps": (102, 3)}     # seed, made-up 
 def seeded(costs, peak, guess=1.0, times=3.5, first=0.08, fixed=None, even_mix=False, **crowd):
     """`fixed`: no forecast at all, only this constant share of the busiest moment as spare room."""
     peak = {r: guess * (sum(peak.values()) / len(peak) if even_mix else v) for r, v in peak.items()}
-    settings = {"top_up": False, "misses": None, "plan": LaunchPlan(peak, share=0.0, rise=fixed / (costs.startup_seconds + STEP))} if fixed else {"top_up": False, "misses": Misses(first, times)}
+    settings = {"top_up": False, "trust": 1.0, "misses": None, "plan": LaunchPlan(peak, share=0.0, rise=fixed / (costs.startup_seconds + STEP))} if fixed else {"top_up": False, "trust": 1.0, "misses": Misses(first, times)}
     p = DayZeroPolicy.seeded(costs, peak, limits=ReplicaLimits(n_max=MAX_PODS), crowd=Crowd(peak, **{"damping_seconds": 1e-9 if fixed else 4.0, **crowd}), **settings)
     return lambda t, r, n: p.decide(t, r, n)["pods"]
 
@@ -519,8 +529,10 @@ FINAL_SETS = {"busy apps": (111, 3), "other apps": (112, 2)}
 def helped(costs, peak, guess=1.0, times=2.2, fixed=None, **crowd):
     """seeded() with the CPU top-up: (decide, top_up). `fixed`: no forecast at all, for pods or for CPU, only this constant spare room."""
     peak = {r: guess * v for r, v in peak.items()}
-    p = DayZeroPolicy.seeded(costs, peak, limits=ReplicaLimits(n_max=MAX_PODS), misses=None if fixed else Misses(times=times),
+    p = DayZeroPolicy.seeded(costs, peak, trust=1.0, limits=ReplicaLimits(n_max=MAX_PODS), misses=None if fixed else Misses(times=times),
                              crowd=Crowd(peak, **{"damping_seconds": 1e-9 if fixed else 4.0, **crowd}))
+    p.costs = costs
+    p.plan = replace(p.plan, share=3.5 * 0.08 * math.sqrt((costs.startup_seconds + STEP) / 20))       # as in that test
     if fixed:
         p.plan = replace(p.plan, rise=fixed / (costs.startup_seconds + STEP))
     return (lambda t, r, n: p.decide(t, r, n)["pods"]), lambda t, rates, waiting, ready: p.top_up.size(t, costs.demand(rates) * p._growth, waiting, ready, costs)
@@ -586,6 +598,117 @@ def report_final(rows):
         print(f"{arm}: late {st.mean(known):+.0%} on average over {len(known)} sets" if known else f"{arm}: never comparable")
 
 
+# --- pods that slow each other down (docs/SLOWDOWN.md) -----------------------------------------------------------------------------------
+# How many times its CPU alone a request takes, from the pilot's load tests of v2 with 1, 2, 4 and 8 pods on the laptop.
+LAPTOP = ((1, 1.0), (2, 1.0), (4, 1.07), (8, 1.42))
+SLOW_SETS = {"busy apps": (121, 4), "other apps": (122, 1)}
+
+
+def stronger(points, times):
+    return tuple((n, 1 + times * (f - 1)) for n, f in points)
+
+
+def worlds(costs, peak, name):
+    """(what really happens, the curve a load test before release would show for this service)"""
+    top = max(1.0, costs.pods_for(costs.demand(peak), 1.0, MAX_PODS))
+    if name == "own pods":              # a service slows down with its own number of pods, as in the pilot
+        real = replace(costs, cpu_factor=LAPTOP)
+        return lambda ready, rates: real.factor(ready), LAPTOP
+    most = sum(peak.values())           # "shared machine": every service slows down with how busy the whole application is
+    full = lambda x: 1 + 0.42 * min(1.0, x) ** 2         # noqa: E731
+    return (lambda ready, rates: full(sum(rates.values()) / most)), tuple((n, full(n / top)) for n in range(1, math.ceil(top) + 1))
+
+
+def slow_arm(arm, c, peak, curve, watch):
+    top = replace(c, cpu_factor=curve)
+    worst = top.factor(top.pods_for(c.demand(peak), 1.0, MAX_PODS))      # one figure for every number of pods: what the busiest moment shows
+    one = replace(c, cpu_seconds={r: v * worst for r, v in c.cpu_seconds.items()})
+    if arm.startswith("on_rate"):
+        name, _, fill = arm.partition(" at ")
+        make = {"on_rate, single-pod target": lambda f: (on_rate(c, f), None), "on_rate, target reset": lambda f: (on_rate(one, f), None),
+                "on_rate, target reset, top-up": lambda f: with_top_up(on_rate(one, f), one),
+                "on_rate, target reset, launch pods and top-up": lambda f: with_top_up(rate_with_launch_pods(one, peak, f), one)}[name]
+        return make(float(fill or 0.75))
+    k = {"single-pod costs": c, "slowdown measured half as large": replace(c, cpu_factor=stronger(curve, 0.5)),
+         "slowdown measured half as large again": replace(c, cpu_factor=stronger(curve, 1.5))}.get(arm, top)
+    guess = {"30% too few users expected": 0.7, "30% too many users expected": 1.3}.get(arm, 1.0)
+    p = DayZeroPolicy.seeded(k, {r: v * guess for r, v in peak.items()}, limits=ReplicaLimits(n_max=MAX_PODS), trust=1.0 if arm == "plans for all expected users" else 0.8,
+                             **({"crowd": Crowd({r: v * guess * 0.8 for r, v in peak.items()}, damping_seconds=4.0, usual=0.0)} if arm == "no request weights" else {}))
+    if arm == "work per pod follows the pods there are":
+        p.costs = k
+    k = p.costs
+    alarm, most = arm != "no alarm for full pods", p.most_cores / k.pod_cores
+
+    def decide(t, rates, n):        # as on the cluster, a new reading of the pods' CPU comes every 15 s
+        drowning = alarm and round(t) % 15 == 0 and watch["settled"] and watch["use"] > 0.95 and watch["size"] > most - 0.01
+        return p.decide(t, rates, n, drowning=drowning)["pods"]
+
+    # `waiting` is real work here; on the cluster requests are counted and priced the same way.
+    return decide, lambda t, rates, waiting, ready: p.top_up.size(t, k.demand(rates) * p._growth * k.factor(ready), waiting, ready, k)
+
+
+SLOW_FILLS = 0.65, 0.7, 0.8, 0.85, 0.9, 0.95
+OURS = ("ours", "work per pod follows the pods there are", "single-pod costs", "slowdown measured half as large", "slowdown measured half as large again", "30% too few users expected",
+        "30% too many users expected", "plans for all expected users", "no alarm for full pods", "extra CPU worth half as much", "no request weights")
+RATES = "on_rate, single-pod target", "on_rate, target reset"
+WITH_OURS = "on_rate, target reset, launch pods and top-up"
+AT_OUR_CPU = RATES[1], "on_rate, target reset, top-up", WITH_OURS
+SLOW_ARMS = (*RATES, *OURS, *(f"{a} at {f}" for a in AT_OUR_CPU for f in SLOW_FILLS), *AT_OUR_CPU[1:])
+WORLDS = "no slowdown", "own pods", "shared machine"
+
+
+def slow_job(args):
+    name, boot, world, arm, file, seed, each = args
+    got = []
+    for k, (share, services, series) in enumerate(plan_traffic(name, random.Random(seed), file, each)):
+        peak = {a: 200 * s for a, s in share.items()}
+        full = [(float(t), dict.fromkeys(share, 0.0)) for t in range(-60, 1, 5)] + series
+        one = []
+        for i, c in enumerate(services):
+            c, watch = replace(c, startup_seconds=float(boot), top_up=1.0 if (k + i) % 3 == 0 else 2.0), {"use": 0.0, "size": 1.0, "settled": False}
+            real, curve = worlds(c, peak, world) if world != "no slowdown" else (None, ((1, 1.0),))
+            decide, top_up = slow_arm(arm, c, peak, curve, watch)
+            one.append(run(full, c, decide, boot + 1, max(1.0, 2.5 * max(c.cpu_seconds.values()) / c.pod_cores), watch=watch, top_up=top_up,
+                           slowdown=real, think=3.0, worth=0.5 if arm == "extra CPU worth half as much" else 1.0))
+        got.append([sum(x) for x in zip(*one)])
+    return [st.mean(x) for x in zip(*got)]
+
+
+def slowdown(file="slowdown.json", sets=None, out="slowdown-test.json"):
+    sets = sets or SLOW_SETS
+    jobs = [(s, b, w, a, file, *sets[s]) for w in WORLDS for s in sets for b in BOOTS for a in SLOW_ARMS]
+    with Pool() as pool:
+        rows = [{"world": w, "set": f"{s}, pods start in {b} s", "arm": a, "cpu": round(r[0], 1), "late": round(r[1], 2)}
+                for (s, b, w, a, *_), r in zip(jobs, pool.map(slow_job, jobs, chunksize=1))]
+    if out:
+        (HERE / out).write_text(json.dumps(rows, indent=1))
+    report_slowdown(rows)
+
+
+def report_slowdown(rows):
+    met, longer = {}, {}
+    for world, name in dict.fromkeys((r["world"], r["set"]) for r in rows):
+        at = {r["arm"]: (r["cpu"], r["late"]) for r in rows if (r["world"], r["set"]) == (world, name)}
+        best = min(RATES, key=lambda a: at[a][1])
+        cpu0, late0 = at[best]
+        print(f"{world}; {name}: {best} is late {late0:.0f} s, CPU {cpu0:.0f}")
+        for arm in OURS:
+            cpu, late = at[arm]
+            ok = late <= 0.7 * late0 and late <= late0 - 10 and cpu <= 1.1 * cpu0
+            met.setdefault((world, arm), []).append(ok)
+            print(f"  {arm:39s} late {late:4.0f} ({late / late0 - 1:+.0%}), CPU {cpu / cpu0 - 1:+.1%} {'meets' if ok else 'MISSES'} the rule")
+        for arm in AT_OUR_CPU:
+            line = sorted(v for a, v in at.items() if a.partition(" at ")[0] == arm)
+            same = next((l0 + (l1 - l0) * (at["ours"][0] - c0) / (c1 - c0) for (c0, l0), (c1, l1) in zip(line, line[1:]) if c0 <= at["ours"][0] <= c1), None)
+            longer.setdefault((world, arm), []).append(None if same is None else same / at["ours"][1] - 1)
+            print(f"  {arm} at our CPU: " + ("out of range" if same is None else f"late {same:.0f}, {same / at['ours'][1] - 1:+.0%} against ours"))
+    for (world, arm), x in met.items():
+        print(f"{world}; {arm}: meets the rule on {sum(x)} of {len(x)}")
+    for (world, arm), x in longer.items():
+        known = [v for v in x if v is not None]
+        print(f"{world}; {arm}, at our CPU: " + (f"late {st.mean(known):+.0%} against ours, over {len(known)} sets" if known else "never comparable"))
+
+
 def plan():
     fills = 0.55, 0.65, 0.75, 0.85, 0.95, 1.0
     jobs = [(s, b, a, f) for s in PLAN_SETS for b in BOOTS for a in PLAN_ARMS for f in ((CHOSEN,) if "too" in a else fills)]
@@ -620,4 +743,4 @@ def tuning():
 
 
 if __name__ == "__main__":
-    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules, "plan": plan, "last": last, "next": next_test, "final": final}[sys.argv[1]]()
+    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules, "plan": plan, "last": last, "next": next_test, "final": final, "slowdown": slowdown}[sys.argv[1]]()

@@ -200,7 +200,7 @@ def test_a_clump_of_rare_requests_gets_cpu_but_no_pod():
 def test_before_any_traffic_the_room_comes_from_the_start_up_time():
     pods = {}
     for boot in (15, 75):
-        policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, boot), {"a": 100}, top_up=False)      # ten pods at the busiest moment
+        policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, boot), {"a": 100}, top_up=False, trust=1.0)      # ten pods at the busiest moment
         pods[boot] = policy.decide(0, {"a": 0}, 1)["pods"]
     assert pods == {15: 3, 75: 6}               # 3.5 x 8% of ten pods, and twice as much for a start-up four times as long
     assert policy.top_up is None and policy.relief is None
@@ -218,8 +218,46 @@ def test_the_room_is_learned_from_the_forecasts_own_misses():
 
 
 def test_with_the_top_up_never_fewer_pods_than_at_launch():
-    policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 15, top_up=2.0), {"a": 100})
-    pods = [policy.decide(5.0 * i, {"a": 10}, 3)["pods"] for i in range(60)]
+    policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 55, top_up=2.0), {"a": 100})
+    pods = [policy.decide(5.0 * i, {"a": 5}, 3)["pods"] for i in range(60)]
     assert pods[0] == pods[-1] == 3 and policy.top_up is not None
     plain = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 15), {"a": 100}, top_up=False)
-    assert [plain.decide(5.0 * i, {"a": 10}, 3)["pods"] for i in range(60)][-1] < 3
+    assert [plain.decide(5.0 * i, {"a": 5}, 3)["pods"] for i in range(60)][-1] < 3
+
+
+SLOWING = ((1, 1.0), (4, 1.0), (8, 1.5), (12, 2.0))
+
+
+def test_costs_are_priced_as_at_the_busiest_moment():
+    costs = RouteCosts({"a": 0.01}, 0.1, 15, cpu_factor=SLOWING)
+    ours = costs.at_busiest({"a": 50}, 12)      # five pods if each did as much as one alone
+    most = costs.pods_for(0.5, 1.0, 12)
+    assert 6 < most < 8 and ours.factor(1) == ours.factor(most) == pytest.approx(costs.factor(most))
+    assert ours.factor(12) == 2.0 and all(ours.factor(n) >= costs.factor(n) - 1e-9 for n in range(1, 13))
+    assert RouteCosts({"a": 0.01}, 0.1, 15).at_busiest({"a": 60}, 12).factor(5) == 1.0
+
+
+def test_a_new_version_is_priced_at_its_own_busiest_moment():
+    policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.005}, 0.1, 15, cpu_factor=SLOWING), {"a": 80}, limits=ReplicaLimits(n_max=12))
+    assert policy.costs.factor(1) == 1.0            # four pods are enough
+    policy.use(RouteCosts({"a": 0.01}, 0.1, 15, cpu_factor=SLOWING))
+    assert policy.costs.factor(1) > 1.4
+    policy.use(RouteCosts({"a": 0.005, "new": 0.1}, 0.1, 15))       # a kind of request nobody expected
+    assert policy.costs.factor(1) == 1.0
+
+
+def test_plans_for_fewer_than_expected_and_grows_when_more_come():
+    policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 15), {"a": 100})
+    assert sum(policy.plan.peak_rates.values()) == pytest.approx(80)
+    for i in range(6):
+        policy.decide(5.0 * i, {"a": 120}, 8)
+    assert sum(policy.plan.peak_rates.values()) == pytest.approx(132)
+
+
+def test_with_a_top_up_only_a_pod_at_its_largest_size_is_full():
+    def full(use):
+        relief, policy = FullPods(), DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 15, top_up=1.5), {"a": 100})
+        pods = frozenset({"p"})
+        relief.observe(0, pods, 1, ("t0", {"p": 0.0}), policy.most_cores)
+        return relief.observe(20, pods, 1, ("t1", {"p": use}), policy.most_cores)
+    assert not full(0.1) and full(0.15)
