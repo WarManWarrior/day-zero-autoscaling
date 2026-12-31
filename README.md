@@ -16,7 +16,7 @@ Trials choose settings and are never results. See the [trials](pilot/results/sho
 
 **Newest version (31 December):** one forecast that is set up before launch from expected users, what each request costs and how long a pod takes to start, and is then corrected by live traffic. Running pods can also get more CPU during a rush, a borrowed idea.
 Only simulated so far. Without the borrowed part it failed on unseen traffic; with it, it passed. A tougher simulated test followed, with users who wait for slow pages and pods that slow each other down: 39-67% less late work than Kubernetes by request rate in all 18 cases, with at most 8% more CPU.
-Most of the gain comes from the preparation before launch: Kubernetes given the same preparation is sometimes level or better. [The test and its limits](docs/SLOWDOWN.md), [what is new](docs/NOVELTY.md), [literature search](docs/LITERATURE_SEARCH.md). A measurement and practice runs on the shop [come next](docs/PRACTICE_RUNS.md).
+Most of the gain comes from the preparation before launch: Kubernetes given the same preparation is sometimes level or better. [The test and its limits](docs/SLOWDOWN.md), [what is new](docs/NOVELTY.md), [literature search](docs/LITERATURE_SEARCH.md). In twelve practice runs on the shop it had 21 s of poor service, against 54 s for Kubernetes by request rate and 28 s for Prophet, so it **missed its pass mark** against Prophet. See the [practice runs](pilot/results/shop-practice-runs/README.md).
 
 ![Time short of capacity and CPU used, every pilot run](pilot/results/graphs/summary.png)
 

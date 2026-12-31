@@ -343,7 +343,7 @@ The order agreed with the owner on 30 December 2026. Steps 3 to 5 wait for the o
    forecast at the same fill target.
    **Then, on 31 December 2026:** the owner chose one more improvement before judged runs. The method now has a [launch plan](LAUNCH_PLAN.md), simulated only, and then [more CPU for running pods during a rush](METHOD_SEARCH.md),
    which passed its last simulated test. Then novelty became the main goal, and the method became [one forecast seeded before launch](NOVELTY.md) with that CPU as a borrowed helper. On the same day its weak spots were [questioned, fixed and tested again in simulation](SLOWDOWN.md), and a [systematic literature search](LITERATURE_SEARCH.md) was done.
-   **Next, waiting for a go-ahead:** one laptop session of about 3 hours 20 minutes that measures how pods slow down on the shop and then does twelve practice runs ([plan and pass mark](PRACTICE_RUNS.md)). The judged runs need new traffic patterns.
+   **Done on the evening of 31 December:** a measurement and twelve practice runs on the shop ([plan and pass mark](PRACTICE_RUNS.md), [outcome](../pilot/results/shop-practice-runs/README.md)). The method beat Kubernetes by request rate and missed its pass mark against Prophet. The owner decides the next step. The judged runs need new traffic patterns.
 3. Fix the rule, settings and new traffic patterns in writing. The [second round](SECOND_ROUND.md) was designed before the CPU fix. The owner wants one
    method for launches and releases, so decide here whether it tests the fixed method. Its success rule stays as confirmed. Every judged run is done at least three times, because identical trial runs differed by up to 110 s.
 4. The long runs, including the costlier release that failed in the pilot.
