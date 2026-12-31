@@ -131,6 +131,8 @@ of the forecast. The pilot tuned them to different targets (0.75 and 0.65), so i
 - **Ursa** (HPCA 2024, [arXiv 2401.02920](https://arxiv.org/abs/2401.02920)) is the closest. It profiles services before
   managing them, re-profiles only the ones that changed, and then scales reactively. It is a conference paper, so it is
   outside the set of 20 journal papers, but the paper must cite it.
+- ***Launch-Aware Predictive Autoscaling*** (Liberte Journal 13(12), 2025) also prepares pods before a known launch, so that isn't new. It learns from past peaks and says itself that a service with few of them gives too little
+  signal. It reports no measurements. Cite it ([comparison](NOVELTY.md#the-closest-by-title-launch-aware-predictive-autoscaling)).
 - Neither the base paper nor any of the 20 journal papers was found to test this combination at first launch and after a
   costlier release. That came from a targeted search, not a systematic review.
 - CEMA, Cdascaler, μOpt and Osman et al. were read only as abstracts. So was DeepScaling's journal version, whose details

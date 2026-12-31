@@ -321,6 +321,8 @@ Found by a few searches, not a systematic review. Check every entry before citin
 - *Autoscaling Stateful Microservices Under Variable Load and Traffic Uncertainty* (ResearchGate 404086525).
   A search summary says it covers releases with missing history. **Closest risk to the novelty claim.**
 - ADAPT, arXiv 2605.15788: cold-start estimation with predictive control
+- *Launch-Aware Predictive Autoscaling* (Liberte Journal 13(12), 2025): **read in full**. Prepares pods before launches on a calendar, but learns from past peaks and reports no
+  measurements. It narrows the claim to services without history ([comparison](NOVELTY.md#the-closest-by-title-launch-aware-predictive-autoscaling)). Cite it.
 - Slant, arXiv 2610.38778: costs per request class
 - *Measure Once, Model Everywhere*, arXiv 2607.01246
 - AWARE, USENIX ATC 2023

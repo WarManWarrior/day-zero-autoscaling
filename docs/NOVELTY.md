@@ -101,7 +101,7 @@ the first two may look the same**; the difference should show on applications wi
 | Part of the method | Already published | What we found open |
 | --- | --- | --- |
 | CPU cost of each kind of request, measured before release | [Ursa](https://arxiv.org/abs/2401.02920) profiles services and request classes before managing them. Sandbox profiling is common | using it for a service's first minutes, with no earlier traffic |
-| Pods to launch with, from expected users | capacity planning; every cloud's advice on pre-warming | nothing new alone |
+| Pods ready before a known launch | [Launch-Aware Predictive Autoscaling](https://www.researchgate.net/publication/414824592_Launch-Aware_Predictive_Autoscaling_Provisioning_Ahead_of_Scheduled_Load_Spikes_with_Non-Stationary_Extreme_Value_Regression) does it from past peaks and a calendar; capacity planning; every cloud's advice on pre-warming | **not new.** Open: working out the number with no history, from expected users and measured request costs |
 | Spare room learned from the forecast's own misses | [BACC](https://arxiv.org/abs/2606.20575) scales the forecast by its recent errors, and has no margin until its first forecasts can be checked. [A study for language models](https://arxiv.org/abs/2609.20874) adds 1.5 standard deviations of recent errors | having the margin **before the first request**, from expected users, request costs and start-up time |
 | Trend that fades; start-up time as the horizon | standard; [ADAPT](https://arxiv.org/abs/2605.15788) learns the start-up time itself, its forecasters are trained on earlier traffic | nothing |
 | Request weights n / (n + 20) | shrinking small samples towards an expected value is old statistics | its use for rare, heavy requests in an autoscaler, starting from the mix expected at launch |
@@ -109,15 +109,32 @@ the first two may look the same**; the difference should show on applications wi
 | CPU top-up in place | [Themis](https://arxiv.org/abs/2407.14843), [Autothrottle](https://arxiv.org/abs/2212.12180), Kubernetes 1.35 | **nothing. Borrowed, and always credited** |
 | All of it for a service without history | not found | **the combination** |
 
-This was a targeted search, not a systematic review. Read in part or as answers about the full text: BACC, ADAPT, the language-model study. **Not read**, and to be checked before a paper is sent: "Launch-Aware Predictive Autoscaling: Provisioning Ahead of Scheduled Load Spikes"
-([ResearchGate](https://www.researchgate.net/publication/414824592_Launch-Aware_Predictive_Autoscaling_Provisioning_Ahead_of_Scheduled_Load_Spikes_with_Non-Stationary_Extreme_Value_Regression)), which by its title is the closest risk;
+This was a targeted search, not a systematic review. Read in part or as answers about the full text: BACC, ADAPT, the language-model study. **Not read**, and to be checked before a paper is sent:
 [Panorama](https://arxiv.org/abs/2612.13727) (abstract only); US patent 11663505.
 
+### The closest by title: Launch-Aware Predictive Autoscaling
+Yarra et al., "[Launch-Aware Predictive Autoscaling: Provisioning Ahead of Scheduled Load Spikes with Non-Stationary Extreme Value Regression](https://www.researchgate.net/publication/414824592_Launch-Aware_Predictive_Autoscaling_Provisioning_Ahead_of_Scheduled_Load_Spikes_with_Non-Stationary_Extreme_Value_Regression)", Liberte Journal 13(12), 2025, pp. 730-735. Read in full on 31 December 2026. It reads the calendar of
+releases, feature flags and marketing, predicts how high load will peak from past peaks under similar conditions, and starts pods before the event.
+
+| | Launch-Aware | Ours |
+| --- | --- | --- |
+| Pods ready before a known launch | yes, hours ahead | yes |
+| Where the size of the launch comes from | a statistical model of this service's past peaks | the number of users expected, given by people |
+| Service with no history | its own stated limit: few past peaks, or a kind of launch never seen, give "too little signal" (Section IX) | the case it is made for |
+| CPU cost and mix of requests | not used; it predicts load as one number | measured before release, and weighted |
+| During the launch | hands over to the ordinary autoscaler; learns after each extreme peak | corrected at every reading, every 5 s |
+| Several services | each predicted alone, named as a limitation | each service's demand is worked out from what users ask at the front door; capacity isn't shared |
+| Evidence | none measured: its figures are "projected design targets" | simulation so far; the practice runs come next |
+
+**What it takes from us:** "capacity is ready before a known launch" and "the autoscaler is launch-aware" can't be claimed as new. Nor can updating a launch forecast from live observations in general, because it does that after each extreme.
+**What stays open:** doing it with no traffic history, from measured request costs and expected users, and correcting it within the launch. It has no measured numbers, so we can't say we are better or worse than it. It also names a weak spot we share: a wrong
+input. Its calendar can miss an event, our number of users can be wrong.
+
 ## What we may claim
-**If cluster runs agree:** "For a service with no traffic history, an autoscaler can be seeded before launch with expected users, per-request CPU costs, the expected mix of requests and the start-up time, and corrected by live traffic. It leaves less late
+**If cluster runs agree:** "For a service with no traffic history, an autoscaler can be seeded before launch with expected users, per-request CPU costs, the expected mix of requests and the start-up time, and corrected by live traffic from the first seconds of the launch. It leaves less late
 work than request-rate scaling at similar CPU, even when that is given the same launch pods and the same in-place CPU." We found no published work that does this.
 
-**Not:** that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; or anything as a result before the cluster has shown it.
+**Not:** that preparing capacity before a known launch is new; that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; or anything as a result before the cluster has shown it.
 
 ## Which comparisons are fair
 - **Competitors**, which people can use today: Kubernetes by request rate, Kubernetes by CPU, Prophet. The success rule is judged against the best of them.
