@@ -186,3 +186,4 @@ preparation too. That is good for the paper: it makes the preparation useful bey
 
 ## On the shop
 Twelve practice runs on the cluster agree with the picture above: ours 21 s of poor service, Kubernetes with our preparation 24 s, ordinary Kubernetes by request rate 54 s. The lead over Prophet (28 s) was too small for the [pass mark](PRACTICE_RUNS.md). They are practice, not results ([details](../pilot/results/shop-practice-runs/README.md)).
+Twelve more on two other patterns met the mark against Prophet and Kubernetes by request rate ([details](../pilot/results/shop-prophet-runs/README.md)). Kubernetes with our preparation wasn't among them, so they say nothing about what our forecast adds to the borrowed top-up.

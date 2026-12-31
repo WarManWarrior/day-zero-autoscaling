@@ -200,6 +200,54 @@ def practice():
     plot.save(fig, study.KIT / "results/shop-practice-runs", "practice", "Shop: the newest method in 12 practice runs, 31 December 2026", "")
 
 
+def beside():
+    """The practice runs of docs/PRACTICE_PROPHET.md: every run's score, then users, pods and poor service over time."""
+    place, arms = study.KIT / "results/shop-prophet-runs", [("seeded", 2.0, "Ours, seeded forecast"), ("prophet", 0.5, "Prophet (50%)"), ("hpa_rate", 0.85, "Kubernetes, request rate (85%)")]
+    note = SHOP.replace("TRIAL RUNS", "PRACTICE RUNS").replace("6 and 7", "8 and 9")
+    both = [tune.scores(d) for d in tune.BESIDE_ROUNDS]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True, layout="constrained")
+    for i, label in enumerate((POOR, CPU + ", all services")):
+        ax = axes[i]
+        for y, (arm, v, _) in enumerate(reversed(arms)):
+            runs = [(p, b[arm, v][p]) for b in both for p in tune.BESIDE_PATTERNS]
+            mean, shade = st.mean(r[i] for _, r in runs), plot.BLUE if arm == "seeded" else plot.OTHER
+            ax.plot([mean, mean], [y - 0.3, y + 0.3], color=plot.INK, linewidth=2, label="Mean" if y == 0 else None)
+            for n, (p, r) in enumerate(runs):
+                ax.plot(r[i], y + 0.16 * (n - 1.5), MARKS[tune.BESIDE_PATTERNS.index(p)], color=shade, markersize=8, markeredgecolor="white", clip_on=False, zorder=3,
+                        label=f"Pattern {p}" if y == 0 and n < 2 else None)
+            ax.annotate(f"{mean:,.0f}", (1, y), xycoords=("axes fraction", "data"), ha="right", va="center", color=plot.INK)
+        ax.set_xlim(0, 1.16 * max(b[a, v][p][i] for b in both for a, v, _ in arms for p in tune.BESIDE_PATTERNS))
+        ax.set_xlabel(label)
+    axes[0].set_yticks(range(len(arms)), [n for _, _, n in reversed(arms)], color=plot.INK)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper right", ncols=3)
+    fig.supxlabel(note + "\nEach mark is one run of ten minutes. Numbers at the right: means. Lower is better.", fontsize=8, color=plot.SOFT)
+    plot.save(fig, place, "practice", "Shop: 12 practice runs beside Prophet, 31 December 2026", "")
+
+    fig, axes = plt.subplots(len(arms) + 1, 2, figsize=(11, 8.2), sharex=True, sharey="row", layout="constrained")
+    for col, p in enumerate(tune.BESIDE_PATTERNS):
+        knots = json.loads((study.HERE / f"patterns/launch-{p}.json").read_text())["knots"]
+        axes[0][col].plot([t for t, _ in knots], [study.USERS * r / max(x for _, x in knots) for _, r in knots], color=plot.SOFT, linewidth=1.5)
+        axes[0][col].set_title(f"Traffic: Azure pattern {p}", fontweight="bold")
+        for ax, (arm, v, name) in zip(axes[1:, col], arms):
+            run = tune.BESIDE_ROUNDS[0] / f"{arm}-{v:.2f}-pattern-{p}"
+            began, bad = float((run / "start.txt").read_text()), study.poor_seconds(run)
+            for b, poor in enumerate(bad):
+                if poor:
+                    ax.axvspan(b * study.BIN, (b + 1) * study.BIN, color=plot.SHORT, linewidth=0, label="Poor service")
+            rows = [(float(r["epoch"]) - began, sum(int(r[f"{s}_ready"]) for s in study.manifests.SERVICES)) for r in csv.DictReader((run / "pods.csv").open())]
+            ax.step(*zip(*[r for r in rows if 0 <= r[0] < study.WINDOW]), where="post", color=plot.BLUE, linewidth=2, label="Pods ready, all services")
+            ax.set_title(f"{name}: {study.BIN * sum(bad)} s poor", color=plot.INK)
+            ax.set_ylim(0, 26)
+        axes[-1][col].set_xlabel("Seconds after launch")
+    axes[0][0].set_ylabel("Users")
+    for ax in axes[1:, 0]:
+        ax.set_ylabel("Pods")
+    seen = {label: h for ax in axes.flat for h, label in zip(*ax.get_legend_handles_labels())}
+    fig.legend(seen.values(), seen.keys(), loc="outside upper right", ncols=2)
+    fig.supxlabel(note + "\nFirst of the two runs of each. The second looks alike.", fontsize=8, color=plot.SOFT)
+    plot.save(fig, place, "over-time", "Shop: pods and poor service over time", "")
+
+
 def slowdown():
     """CPU for each storefront request, from capacity.py."""
     def cost(name):
@@ -221,6 +269,8 @@ def slowdown():
 
 def main():
     practice()
+    if tune.BESIDE_ROUNDS[-1].is_dir():
+        beside()
     slowdown()
     found = tune.scores()
     ideal = st.mean(tune.ideal(json.loads(study.COSTS.read_text()), json.loads((study.HERE / f"patterns/launch-{p}.json").read_text())["knots"]) for p in PATTERNS)

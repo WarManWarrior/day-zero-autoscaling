@@ -1,5 +1,7 @@
 # Practice beside Prophet: plan and pass mark
 
+**Done, mark met:** [outcome](../pilot/results/shop-prophet-runs/README.md). The text below is the plan as it stood before the runs.
+
 Application: the 12-service shop (`shop/`), first launch, up to 600 users. **Written on 31 December 2026 before any of these runs.** Practice, never results. The owner chose this step after the [last practice runs](../pilot/results/shop-practice-runs/README.md) missed their mark against Prophet, for which there were only two runs from another night.
 
 `python3 tune.py run --beside-prophet`, from `shop/study`: 12 runs, about 2 hours 45 minutes. Three autoscalers on two traffic patterns, each twice, in a shuffled order fixed in the code.
