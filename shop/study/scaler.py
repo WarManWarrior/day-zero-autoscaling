@@ -9,7 +9,8 @@ Both use the pilot's code from pilot/controllers. What differs from the pilot:
   five seconds jump around. On the pilot's own logs this changes no decision. Everything else about how it decides is the pilot's.
 - steady, steady_reactive: ours after the CPU fix (docs/CPU_FIX.md), learning costs from live CPU, with and without the forecast. Not yet run
   on a cluster. Their fill target still has to be tuned there.
-- relief, relief_reactive: steady, plus one more pod whenever all pods are full (docs/TRIALS.md).
+- relief, relief_reactive: steady after its first trials (docs/TRIALS.md). One more pod whenever all pods are full, pods kept for 60 s like
+  everybody else's, and learning may raise the measured costs but not lower them.
 - prophet: this service's CPU use, and its own CPU limit.
 """
 import argparse
@@ -27,7 +28,8 @@ from prophet_scaler import POD_CORES, ProphetPolicy
 
 INTERVAL = 5.0
 SETTINGS = {"ours": {"fill": 0.75, "forecast": True, "chance": 2.0}, "reactive_costs": {"fill": 0.65, "forecast": False}}      # the pilot's
-STEADY = {"steady": {}, "steady_reactive": {"forecast": False}, "relief": {}, "relief_reactive": {"forecast": False}}
+STEADY = {"steady": {}, "steady_reactive": {"forecast": False}, 
+          "relief": {"hold_startups": 0.0}, "relief_reactive": {"forecast": False, "hold_startups": 0.0}}
 HORIZON, TARGET = 15, 0.70
 
 
@@ -46,8 +48,9 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
     path.write_text(json.dumps(costs))
     loaded, limits = RouteCosts.load(path), ReplicaLimits(n_max=a.max_pods)
     if arm in STEADY:
-        policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(), relief=FullPods() if arm.startswith("relief") else None,
-                                      **{**STEADY[arm], **chosen})
+        relief = arm.startswith("relief")
+        policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(low=1.0) if relief else CostLearner(),
+                                      relief=FullPods() if relief else None, **{**STEADY[arm], **chosen})
     else:
         policy = DayZeroPolicy(loaded, limits=limits, **{**SETTINGS[arm], **chosen})
     controller = DayZeroController(

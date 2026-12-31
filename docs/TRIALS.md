@@ -76,6 +76,17 @@ had left it out of the CPU fix.
 every application. Before writing it we checked the readings of the six runs: in ours it would have fired only for the storefront in the two bad runs.
 In simulation on made-up applications it cut the time short by 20% for 6% more CPU. It hasn't run on a cluster.
 
+**Extended at about 07:00 IST,** after 37 trials and before any `relief` run. The first plan's 32 runs were finished: the ordinary request-rate autoscaler had about
+35 s of poor service at 75% and 85%, and our fixed method at least 50 s at every setting, although some of them used less CPU. Full pods weren't the only cause:
+
+- **Learning lowered the costs too far.** For reports it ended at about half the measured cost. A request does cost less CPU while the pods are half empty, but pods have to be planned for
+  when they are busy. Putting the learned costs into the simulation reproduced most of the real drop in CPU, to within 8% at settings from 65% to 85%. So `relief` lets learning raise costs, never lower them.
+- **Pods were removed too soon.** We kept them for three start-ups, about 27 s, while the other autoscalers keep them for 60 s. In the run we looked at second by second (75%, pattern 7), poor service
+  began right after a removal several times. `relief` keeps them for 60 s too.
+
+In simulation on the traffic logged in these trials, `relief` at 85% had 20-30 s short for about 4,060-4,320 core-s, and the request-rate autoscaler 46 s for 4,070. The simulation overstates
+the shortage of the request-rate autoscaler (46 s against 28 s in the real runs), so the real runs have to decide.
+
 **Added trials:** `relief` and `relief_reactive` (without the forecast), at 75%, 85% and 95% on patterns 6 and 7: 12 runs, about 2 hours 40 minutes, after the first plan is finished
 (`python3 tune.py run --added`). The same rule chooses their setting. If `relief` does better than `steady`, it becomes the method for the judged runs.
 

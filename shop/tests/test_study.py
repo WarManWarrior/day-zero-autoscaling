@@ -126,3 +126,27 @@ def test_use_of_each_pod_is_recorded_in_cores_and_megabytes():
 def test_nothing_in_the_autoscaler_names_the_shop():
     code = Path(scaler.__file__).read_text().split('"""', 2)[2] + (Path(scaler.__file__).parents[2] / "pilot/controllers/day_zero.py").read_text()
     assert not [s for s in [*manifests.SERVICES, "shop"] if s in code.replace("r_storefront_", "")]
+
+
+def test_relief_keeps_pods_and_costs_like_the_others(monkeypatch):
+    made = {}
+
+    class Controller:
+        _http_get = None
+
+        def __init__(self, policy, **kw):
+            made["policy"] = policy
+
+        def run(self):
+            pass
+    monkeypatch.setattr(scaler, "DayZeroController", Controller)
+    costs = {"cpu_seconds": {"r_a": 0.01}, "pod_cores": 0.5, "startup_seconds": 8}
+    a = type("A", (), {"max_pods": 8, "target": 0.95, "metrics_url": "", "namespace": "n", "front_door": "r_"})
+    scaler.cost_based("relief_reactive", "s", costs, a, None, None, None)
+    p = made["policy"]
+    p.decide(0, {"r_a": 10}, 1)
+    assert (p.fill, p.forecast, p.limits.hold_seconds, p.learner.low) == (0.95, False, 60.0, 1.0) and p.relief
+    scaler.cost_based("steady", "s", costs, a, None, None, None)
+    p = made["policy"]
+    p.decide(0, {"r_a": 10}, 1)
+    assert (p.limits.hold_seconds, p.learner.low, p.relief) == (24.0, 0.5, None)
