@@ -312,7 +312,7 @@ def rules():
             print(f"  {name:57} {cpu:6.0f} core-s, {late:5.0f} s short")
 
 
-def planned(costs, peak, fill=0.9, **crowd):
+def planned(costs, peak, fill=1.0, **crowd):
     p = DayZeroPolicy.planned(costs, peak, fill=fill, limits=ReplicaLimits(n_max=MAX_PODS), crowd=Crowd(peak, **crowd))
     return lambda t, r, n: p.decide(t, r, n)["pods"]
 
@@ -326,32 +326,25 @@ def rate_with_plan(costs, peak, fill=0.75):
 
 
 BOOTS = 5, 15, 40
-PLAN_SETS = {"real 5 s counts": 51, "new apps' traffic": 52}
+PLAN_SETS = {"busy apps": 81, "other apps": 82}       # real calls every 5 s: fresh.json
 PLAN_ARMS = {
     "on_rate": lambda c, peak, f: on_rate(c, f), "on_rate, our plan": rate_with_plan, "planned": planned,
     "planned, no look-ahead": lambda c, peak, f: planned(c, peak, f, damping_seconds=1e-9),
     "planned, no frequency weights": lambda c, peak, f: planned(c, peak, f, usual=0.0),
     "planned, 30% too few users expected": lambda c, peak, f: planned(c, {r: 0.7 * v for r, v in peak.items()}, f),
     "planned, 30% too many": lambda c, peak, f: planned(c, {r: 1.3 * v for r, v in peak.items()}, f)}
-CHOSEN = 0.9
+CHOSEN = 1.0
 
 
 def plan_traffic(name, rng):
     """One application's traffic after another: ({action: share}, services, series)"""
-    if name == "new apps' traffic":
-        for knots in patterns()["new"][7:]:
-            for _ in range(5):
+    for x in json.loads((HERE / "fresh.json").read_text()):
+        if x["set"] == name:
+            top = max(st.mean(x["bins"][max(0, i - 1):i + 2]) for i in range(120))  # 15 s, so that one odd count doesn't set the scale
+            for _ in range(3):
                 share, services = application(rng)
-                yield share, services, traffic(rng, share, knots)[2:]
-        return
-    for x in json.loads((HERE / "fine.json").read_text()):
-        if x["app"] in ("a9644719", "62ed48c0", "85effaac"):        # these three apps chose the settings
-            continue
-        top = max(st.mean(x["bins"][max(0, i - 1):i + 2]) for i in range(120))      # 15 s, so that one odd count doesn't set the scale
-        for _ in range(4):
-            share, services = application(rng)
-            yield share, services, [(STEP * (i + 1), {a: poisson(rng, 200 * n / top * STEP * s) / STEP for a, s in share.items()})
-                                    for i, n in enumerate(x["bins"])]
+                yield share, services, [(STEP * (i + 1), {a: poisson(rng, 200 * n / top * STEP * s) / STEP for a, s in share.items()})
+                                        for i, n in enumerate(x["bins"])]
 
 
 def plan_job(args):
@@ -368,7 +361,7 @@ def plan_job(args):
 
 
 def plan():
-    fills = 0.65, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0
+    fills = 0.55, 0.65, 0.75, 0.85, 0.95, 1.0
     jobs = [(s, b, a, f) for s in PLAN_SETS for b in BOOTS for a in PLAN_ARMS for f in ((CHOSEN,) if "too" in a else fills)]
     with Pool() as pool:
         rows = [{"set": f"{s}, pods start in {b} s", "arm": a, "fill": f, "cpu": r[0], "late": r[1]}

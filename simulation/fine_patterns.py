@@ -1,7 +1,10 @@
-"""fine.json: the real number of calls every 5 s, not 30 s averages joined by straight lines. Lines are easy to predict, so they flatter a forecast.
+"""The real number of calls every 5 s, not 30 s averages joined by straight lines. Lines are easy to predict, so they flatter a forecast.
 
 usage: python3 fine_patterns.py AzureFunctionsInvocationTraceForTwoWeeksJan2021.txt
-Same source and licence as pilot/traces.py. For each app, up to four random ten-minute windows with at least 3,000 calls.
+Same source and licence as pilot/traces.py. Writes ten-minute windows that start at random times, at most four for each app:
+- fine.json: of apps with at least 3,000 calls in the window. Settings were chosen on these
+- fresh.json: other windows of the same apps, and windows with 1,000 to 3,000 calls of other apps. None starts in an app's first 20 minutes,
+  because those are the patterns kept for judged cluster runs. Counts of the smaller apps are averaged over 15 s.
 """
 import bisect
 import collections
@@ -11,25 +14,43 @@ import random
 import sys
 from pathlib import Path
 
-calls = collections.defaultdict(list)
-with open(sys.argv[1]) as f:
-    for r in csv.DictReader(f):
-        calls[r["app"]].append(float(r["end_timestamp"]) - float(r["duration"]))
-for times in calls.values():
-    times.sort()
-rng, out = random.Random(31), []
-for app in sorted(calls, key=lambda a: -len(calls[a])):
-    times, found = calls[app], 0
-    for _ in range(400):
-        start = rng.choice(times) - rng.uniform(0, 300)
-        i, j = bisect.bisect(times, start), bisect.bisect(times, start + 600)
-        if j - i < 3000:
-            continue
-        bins = [0] * 120
-        for t in times[i:j]:
-            bins[min(119, int((t - start) // 5))] += 1
-        out.append({"app": app[:8], "start": round(start), "calls": j - i, "bins": bins})
-        found += 1
-        if found == 4:
-            break
-(Path(__file__).parent / "fine.json").write_text("[\n" + ",\n".join(json.dumps(x) for x in out) + "\n]\n")
+
+def windows(calls, rng, least, most=float("inf"), after=0.0, smooth=False):
+    out = []
+    for app in sorted(calls, key=lambda a: -len(calls[a])):
+        times, found = calls[app], 0
+        for _ in range(400):
+            start = rng.choice(times) - rng.uniform(0, 300)
+            i, j = bisect.bisect(times, start), bisect.bisect(times, start + 600)
+            if not least <= j - i < most or (after and start < times[0] + after):
+                continue
+            bins = [0] * 120
+            for t in times[i:j]:
+                bins[min(119, int((t - start) // 5))] += 1
+            if smooth:
+                bins = [round(sum(bins[max(0, k - 1):k + 2]) / len(bins[max(0, k - 1):k + 2]), 1) for k in range(120)]
+            out.append({"app": app[:8], "start": round(start), "calls": j - i, "bins": bins})
+            found += 1
+            if found == 4:
+                break
+    return out
+
+
+def main():
+    calls = collections.defaultdict(list)
+    with open(sys.argv[1]) as f:
+        for r in csv.DictReader(f):
+            calls[r["app"]].append(float(r["end_timestamp"]) - float(r["duration"]))
+    for times in calls.values():
+        times.sort()
+    fine = windows(calls, random.Random(31), 3000)
+    busy = {x["app"] for x in fine}
+    again = windows({a: t for a, t in calls.items() if a[:8] in busy}, random.Random(71), 3000, after=1200)
+    others = windows({a: t for a, t in calls.items() if a[:8] not in busy}, random.Random(72), 1000, 3000, 1200, smooth=True)
+    for name, rows in (("fine", fine), ("fresh", [{"set": "busy apps", **x} for x in again] + [{"set": "other apps", **x} for x in others])):
+        (Path(__file__).parent / f"{name}.json").write_text("[\n" + ",\n".join(json.dumps(x) for x in rows) + "\n]\n")
+        print(name, len(rows))
+
+
+if __name__ == "__main__":
+    main()

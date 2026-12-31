@@ -134,8 +134,8 @@ def test_relief_has_no_effect_until_asked_for():
 def test_plan_keeps_more_pods_where_they_start_slowly_and_one_where_one_is_enough():
     plan, busy, idle = LaunchPlan({"a": 100}), RouteCosts({"a": 0.01}, 0.2, 10), {"a": 0}             # 5 full pods at the busiest moment
     assert plan.pods(idle, 15, busy, 12) == pytest.approx(1.5)                                        # 30% of them
-    assert plan.pods({"a": 60}, 10, busy, 12) == pytest.approx(3.0 + 0.06 * 5)
-    assert plan.pods({"a": 60}, 45, busy, 12) == pytest.approx(3.0 + 0.27 * 5)
+    assert plan.pods({"a": 60}, 10, busy, 12) == pytest.approx(3.0 + 0.05 * 5)
+    assert plan.pods({"a": 60}, 45, busy, 12) == pytest.approx(3.0 + 0.225 * 5)
     assert plan.pods({"a": 90}, 45, busy, 12) == pytest.approx(5.0)                                   # never for more users than planned
     assert plan.pods({"a": 200}, 45, busy, 12) == pytest.approx(10.0)                                 # but it follows real load
     assert plan.pods(idle, 45, RouteCosts({"a": 0.001}, 0.2, 40), 12) < 1

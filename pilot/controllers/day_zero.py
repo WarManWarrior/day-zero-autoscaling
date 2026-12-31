@@ -345,7 +345,7 @@ class LaunchPlan:
 
     peak_rates: dict[str, float]
     share: float = 0.3
-    rise: float = 0.006
+    rise: float = 0.005
 
     def pods(self, now: dict[str, float], lead: float, costs: RouteCosts, n_max: int) -> float:
         def need(rates: dict[str, float]) -> float:
@@ -431,8 +431,10 @@ class DayZeroPolicy:
     @classmethod
     def planned(cls, costs: RouteCosts, peak_rates: dict[str, float], **settings: object) -> DayZeroPolicy:
         """steady() with a launch plan, and with demand and its trend read from the whole crowd (docs/LAUNCH_PLAN.md)."""
-        return cls.steady(costs, **{"plan": LaunchPlan(peak_rates), "crowd": Crowd(peak_rates), "forecast": False, "hold_startups": 0.0,
-                                    "fill": 0.9, **settings})
+        policy = cls.steady(costs, **{"plan": LaunchPlan(peak_rates), "crowd": Crowd(peak_rates), "forecast": False, "hold_startups": 0.0,
+                                      "fill": 1.0, **settings})
+        policy.limits.hold_seconds = 30.0       # the plan keeps the spare pods, so others can go sooner
+        return policy
 
     def observe_startup(self, seconds: float) -> None:
         g = self.startup_gamma

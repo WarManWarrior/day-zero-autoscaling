@@ -9,10 +9,10 @@ its 50 seconds of poor service fell while only one storefront pod was ready and 
 | Part | Worked out from | Same for every application |
 | --- | --- | --- |
 | **Launch plan.** Each service always keeps enough pods for part of the busiest moment | expected users, what they ask for, measured request costs | 30% |
-| On top of current load, enough for the users who can arrive while a pod starts | start-up time, measured before release and updated live | load rises by 0.6% of the busiest moment each second |
+| On top of current load, enough for the users who can arrive while a pod starts | start-up time, measured before release and updated live | load rises by 0.5% of the busiest moment each second |
 | **Frequency weights** (the owner's idea). A kind of request that comes often is believed at once. A rare one is mostly judged by its usual share of all requests | how often each kind comes | weight = n / (n + 20), n = requests expected in 5 s |
 | **Look-ahead on the whole crowd.** The trend of all requests together, not of each service, expected to fade | last two readings, start-up time | fades with 10 s |
-| Pods are filled to 90% | | to be tuned on the cluster like every competitor's setting |
+| Pods count as full at 100%, because the plan already keeps the spare ones, and go after 30 s instead of 60 s | | to be tuned on the cluster like every competitor's setting |
 
 A service that one pod can carry keeps one pod, so most services cost nothing extra. A service that starts slowly keeps more to spare. No service, route or start-up time is named.
 
@@ -39,7 +39,21 @@ with the same launch plan and at 5% more CPU than the request-rate autoscaler (p
 - **Curves above the line** (quadratic, exponential) cut late time most, but always wanted more CPU. With pods that start in 15 or 40 s they couldn't stay within 5% extra at any setting.
 - **A line that fades** gave most of the gain within the CPU limit, so it is used. Even that is far from perfect knowledge: most sudden rushes give no warning.
 
-## Second version: fixed before its test (31 December 2026)
+## Third version: fixed before its test (31 December 2026)
+After two failures on CPU, the method was made cheaper: pods count as full at 100%, are kept for 30 s, and the plan allows for a slightly slower rise. A budget that stops extra pods near the
+CPU limit was tried too. It kept to the limit but lost most of the gain where pods start slowly, so it isn't used. About 60 combinations were tried on all the traffic used so far.
+
+The test runs once on traffic nobody has looked at ([fresh.json](../simulation/fresh.json), made by `fine_patterns.py`): real calls every 5 s in 24 other windows of six busy apps, and in 44 windows
+of 11 smaller apps. Each has three new made-up applications (seeds 81 and 82), with pods starting in 5, 15 and 40 s. The rule stays the same:
+
+- **It passes** if on all six sets it has at least 30% and at least 10 s less late time than `on_rate` at 75%, with at most 10% more CPU.
+- **Each part is worth keeping** (look-ahead, frequency weights) if the method without it is late at least 10% longer at the same CPU, on average over the six sets.
+- **More than the plan:** the same 10% against `on_rate` with our plan's smallest number of pods.
+- This is the last simulated test. Whatever comes out, the next evidence comes from the cluster.
+
+## Second version and its test (31 December 2026): failed
+The plan was then 30% and 0.6%, pods were filled to 90% and kept for 60 s. Test: commit `860d522`, saved as [plan-second.json](../simulation/plan-second.json).
+
 Chosen on the smooth patterns already used (the first 7 new and the 15 older) and on real 5 s counts of three apps, with made-up applications (seeds 21, 22, 31, 41 and 42). About 200 combinations were
 tried. `python3 simulation/simulate.py plan` then runs once on six sets it wasn't chosen on: real 5 s counts of four other apps, and the other 10 new patterns, each with new applications (seeds 51 and
 52) and pods starting in 5, 15 and 40 s. Those 10 patterns were in the first version's test, and its failure is why the method was changed, so the real counts are the cleaner test.
@@ -47,6 +61,16 @@ tried. `python3 simulation/simulate.py plan` then runs once on six sets it wasn'
 - **It passes** by the same rule as the first version, on all six sets: at least 30% and 10 s less late time than `on_rate` at 75%, with at most 10% more CPU.
 - **Each part is worth keeping** if, at the same CPU, the method without it is late at least 10% longer on average over the six sets: the look-ahead, and the frequency weights.
 - **More than the plan:** the same 10% against `on_rate` with our plan's smallest number of pods.
+
+**What came out:** far less late time in all six sets, but too much CPU in four of them. The two real-count sets differ from the ones it was chosen on: their traffic jumps more.
+
+| Traffic, pods start in | Late time | CPU | |
+| --- | --- | --- | --- |
+| Real 5 s counts, 5 / 15 / 40 s | -59% / -55% / -55% | +17.5% / +19.3% / +21.7% | fails |
+| New apps' patterns, 5 / 15 s | -66% / -64% | +2.1% / +5.6% | passes |
+| New apps' patterns, 40 s | -65% | +13.9% | fails |
+
+At the same CPU, leaving out the look-ahead made it late 23-85% longer.
 
 ## First version and its test (31 December 2026): failed
 The settings were chosen on the shop's logged traffic from patterns 6 and 7 and on 30 made-up applications (seed 1, the first 5 patterns), with pods starting in 5, 15 and 40 s. About 60
@@ -58,3 +82,6 @@ with pods starting in 5, 15 and 40 s: six sets. Those patterns, not those applic
 - **Wrong guess:** 30% fewer and 30% more users expected than come. Reported, not judged.
 - One slip to disclose: before this was committed, the program was tried once with 14 other applications (seed 99) on patterns that included the 12 new ones, to see that it runs.
   No setting was changed afterwards.
+
+**What came out:** late time fell by 37-63% on all six sets. CPU was 5-10% higher on the older apps' patterns, which passes, and 12-18% higher on the new apps' patterns, which fails.
+At the same CPU, `on_rate` with our plan's smallest number of pods came within 10% of ours on two of the six sets, so most of the gain came from the plan.
