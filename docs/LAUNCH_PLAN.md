@@ -3,7 +3,7 @@ Why: in the [tuning trials on the shop](../pilot/results/shop-tuning-trials/READ
 its 50 seconds of poor service fell while only one storefront pod was ready and a second was starting. The forecast asked for that pod about 5 s earlier, and a pod needs
 13-14 s. The owner asked for changes that work for any application, use about as much CPU as the other methods, and give clearly less poor service.
 
-**Not run on a cluster. Everything below is simulation or design.**
+**Not run on a cluster. Everything below is simulation or design.** Later the same day its weak spots led to [a better method](METHOD_SEARCH.md), so the practice runs described below won't happen.
 
 ## The method now (`DayZeroPolicy.planned`, off unless asked for)
 | Part | Worked out from | Same for every application |

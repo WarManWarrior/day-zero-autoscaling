@@ -192,3 +192,34 @@ def test_relief_reads_live_cpu_through_the_controller(rig) -> None:
     rig.cluster.add_pod("first", 1.0)
     changes = [rig.step(500) for _ in range(8)]
     assert 2 in changes and changes.index(2) >= 4 and not errors          # not before the pod had been ready for 15 s
+
+
+def test_top_up_resizes_ready_pods_once_and_goes_on_after_a_refusal(tmp_path) -> None:
+    costs = tmp_path / "costs.json"
+    costs.write_text(json.dumps({"cpu_seconds": {"r_a": 0.01}, "pod_cores": 0.5, "startup_seconds": 15, "top_up": 2}))
+    clock, page, calls = [0.0], [0, 0], []
+
+    def pod(name, requests):
+        size = SimpleNamespace(limits={"cpu": "500m"}, requests={"cpu": requests})
+        return SimpleNamespace(spec=SimpleNamespace(containers=[SimpleNamespace(name="main", resources=size)]))
+
+    def resize(name, namespace, body):
+        calls.append((name, body["spec"]["containers"][0]["resources"]))
+        if name == "c":
+            raise RuntimeError("node is full")
+
+    controller = DayZeroController(
+        DayZeroPolicy.elastic(RouteCosts.load(costs), {"r_a": 100}), costs_path=costs, metrics_url="", namespace="n", deployment="d", label_selector="",
+        core_api=SimpleNamespace(patch_namespaced_pod_resize=resize), apps_api=None, clock=lambda: clock[0],
+        fetch=lambda url: f'haproxy_backend_sessions_total{{proxy="r_a"}} {page[0]}\nhaproxy_backend_current_sessions{{proxy="r_a"}} {page[1]}\n')
+    controller._pods = {"a": pod("a", "50m"), "b": pod("b", "500m"), "c": pod("c", "50m")}
+    controller._ready = frozenset("abc")
+    controller.top_up()
+    assert calls == []                                          # one count is no rate yet
+    clock[0], page[:] = 1.0, [195, 0]                           # 1.95 cores on three pods of 0.5
+    controller.top_up()
+    more = {"cpu": "650m"}
+    assert calls == [("a", {"limits": more}), ("b", {"limits": more, "requests": more}), ("c", {"limits": more})]
+    clock[0], page[:] = 2.0, [390, 0]
+    controller.top_up()
+    assert [c[0] for c in calls[3:]] == ["c"]                   # only the one that was refused is asked again

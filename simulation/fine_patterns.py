@@ -5,6 +5,7 @@ Same source and licence as pilot/traces.py. Writes ten-minute windows that start
 - fine.json: of apps with at least 3,000 calls in the window. Settings were chosen on these
 - fresh.json: other windows of the same apps, and windows with 1,000 to 3,000 calls of other apps. None starts in an app's first 20 minutes,
   because those are the patterns kept for judged cluster runs. Counts of the smaller apps are averaged over 15 s.
+- last.json: as fresh.json, but from 2,000 and 700 calls, because few busy windows were left. None overlaps another or one in fine.json or fresh.json.
 """
 import bisect
 import collections
@@ -15,8 +16,11 @@ import sys
 from pathlib import Path
 
 
-def windows(calls, rng, least, most=float("inf"), after=0.0, smooth=False):
+def windows(calls, rng, least, most=float("inf"), after=0.0, smooth=False, used=()):
     out = []
+    taken = collections.defaultdict(list)
+    for x in used:
+        taken[x["app"]].append(x["start"])
     for app in sorted(calls, key=lambda a: -len(calls[a])):
         times, found = calls[app], 0
         for _ in range(400):
@@ -24,11 +28,15 @@ def windows(calls, rng, least, most=float("inf"), after=0.0, smooth=False):
             i, j = bisect.bisect(times, start), bisect.bisect(times, start + 600)
             if not least <= j - i < most or (after and start < times[0] + after):
                 continue
+            if any(abs(start - t) < 601 for t in taken[app[:8]]):
+                continue
             bins = [0] * 120
             for t in times[i:j]:
                 bins[min(119, int((t - start) // 5))] += 1
             if smooth:
                 bins = [round(sum(bins[max(0, k - 1):k + 2]) / len(bins[max(0, k - 1):k + 2]), 1) for k in range(120)]
+            if used:
+                taken[app[:8]].append(start)
             out.append({"app": app[:8], "start": round(start), "calls": j - i, "bins": bins})
             found += 1
             if found == 4:
@@ -47,7 +55,13 @@ def main():
     busy = {x["app"] for x in fine}
     again = windows({a: t for a, t in calls.items() if a[:8] in busy}, random.Random(71), 3000, after=1200)
     others = windows({a: t for a, t in calls.items() if a[:8] not in busy}, random.Random(72), 1000, 3000, 1200, smooth=True)
-    for name, rows in (("fine", fine), ("fresh", [{"set": "busy apps", **x} for x in again] + [{"set": "other apps", **x} for x in others])):
+    def both(busy_apps, other_apps):
+        return [{"set": "busy apps", **x} for x in busy_apps] + [{"set": "other apps", **x} for x in other_apps]
+
+    seen = fine + again + others
+    last = both(windows({a: t for a, t in calls.items() if a[:8] in busy}, random.Random(73), 2000, after=1200, used=seen),
+                windows({a: t for a, t in calls.items() if a[:8] not in busy}, random.Random(74), 700, 3000, 1200, smooth=True, used=seen))
+    for name, rows in (("fine", fine), ("fresh", both(again, others)), ("last", last)):
         (Path(__file__).parent / f"{name}.json").write_text("[\n" + ",\n".join(json.dumps(x) for x in rows) + "\n]\n")
         print(name, len(rows))
 

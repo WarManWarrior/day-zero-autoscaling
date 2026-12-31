@@ -336,7 +336,8 @@ The order agreed with the owner on 30 December 2026. Steps 3 to 5 wait for the o
 1. Done in the cloud: Train Ticket prepared, with its Kubernetes set-up, load script and request costs.
 2. **Done on 30-31 December 2026** ([plan and rule](TRIALS.md), [shop](../pilot/results/shop-tuning-trials/README.md), [Train Ticket](../pilot/results/train-ticket-check/README.md)): short trial runs on the shop and Train Ticket. They tune every autoscaler equally and are then thrown away. Ours runs with and without the
    forecast at the same fill target.
-   **Then, on 31 December 2026:** the owner chose one more improvement before judged runs. The method now has a [launch plan](LAUNCH_PLAN.md), simulated only. Twelve practice runs on the shop wait for a go-ahead.
+   **Then, on 31 December 2026:** the owner chose one more improvement before judged runs. The method now has a [launch plan](LAUNCH_PLAN.md), simulated only, and then [more CPU for running pods during a rush](METHOD_SEARCH.md),
+   which passed its last simulated test. Twelve practice runs on the shop wait for a go-ahead. The judged runs need new traffic patterns.
 3. Fix the rule, settings and new traffic patterns in writing. The [second round](SECOND_ROUND.md) was designed before the CPU fix. The owner wants one
    method for launches and releases, so decide here whether it tests the fixed method. Its success rule stays as confirmed. Every judged run is done at least three times, because identical trial runs differed by up to 110 s.
 4. The long runs, including the costlier release that failed in the pilot.

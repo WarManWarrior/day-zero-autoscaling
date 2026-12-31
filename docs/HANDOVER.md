@@ -22,8 +22,9 @@ Since then the method has been changed to spend less CPU, to learn costs from li
 but service got worse. After a correction, our method without its forecast was level with the best competitors, and the forecast didn't help. These are trials, not results
 ([shop](../pilot/results/shop-tuning-trials/README.md), [Train Ticket](../pilot/results/train-ticket-check/README.md)).
 
-The newest version is `DayZeroPolicy.planned` ([`LAUNCH_PLAN.md`](LAUNCH_PLAN.md)). It keeps spare pods worked out before launch, judges rare requests by their usual share, and looks ahead on all requests together. It has only been
-simulated: its last test narrowly failed (five of six cases passed). `shop/study/tune.py run --plan` starts its practice runs, which wait for the owner's go-ahead.
+The newest version is `DayZeroPolicy.elastic` ([`METHOD_SEARCH.md`](METHOD_SEARCH.md)). Like `planned` ([`LAUNCH_PLAN.md`](LAUNCH_PLAN.md)), it keeps spare pods worked out before launch, judges rare requests by their usual share, and looks ahead on
+all requests together. New: during a rush the running pods get up to twice their CPU in place (needs Kubernetes 1.35), and it learns when more users come than expected. It has only been simulated: it passed its last test on all six
+sets, but Kubernetes given the same plan and top-up did about as well. `shop/study/tune.py run --plan` starts its practice runs, which wait for the owner's go-ahead.
 
 ## Where things are
 | Path | Contents |
