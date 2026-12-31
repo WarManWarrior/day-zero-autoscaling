@@ -26,7 +26,7 @@ The newest version is `DayZeroPolicy.seeded` ([`NOVELTY.md`](NOVELTY.md)), after
 traffic (more users, the real mix, its own misses). The CPU top-up of `elastic` ([`METHOD_SEARCH.md`](METHOD_SEARCH.md), needs Kubernetes 1.35) stays as a borrowed, credited helper; `top_up=False` switches it off. Only simulated: without the
 top-up it failed its test, with it it passed on all six sets. A [third test](SLOWDOWN.md) with users who wait and pods that slow each other down passed in all 18 cases, but showed three limits: a wrong number of expected users still breaks the
 rule when pods start slowly; Kubernetes given our launch pods and top-up is level or better when the whole machine slows down or pods take 40 s to start; and the request weights save only about 2% CPU. So the contribution is the preparation before launch.
-[`PRACTICE_RUNS.md`](PRACTICE_RUNS.md) has the next laptop session (`shop/study/capacity.py`, then `tune.py run --plan`), which waits for the owner's go-ahead. [`LITERATURE_SEARCH.md`](LITERATURE_SEARCH.md) has the systematic search. Older versions (`planned`, `elastic`) stay in the code, unused.
+Twelve practice runs on the shop followed ([outcome](../pilot/results/shop-practice-runs/README.md), [plan](PRACTICE_RUNS.md)): 21 s of poor service against 54 s for Kubernetes by request rate and 28 s for Prophet, so the pass mark was missed. The owner decides the next step. [`LITERATURE_SEARCH.md`](LITERATURE_SEARCH.md) has the systematic search. Older versions (`planned`, `elastic`) stay in the code, unused.
 
 ## Where things are
 | Path | Contents |
@@ -46,7 +46,7 @@ rule when pods start slowly; Kubernetes given our launch pods and top-up is leve
 | `docs/CPU_FIX.md`, `simulation/` | The changes of 30 December and the simulation that chose their settings. Not evidence |
 | `docs/NOVELTY.md`, `docs/LITERATURE_SEARCH.md` | What is new, what may be claimed, and the search behind it |
 | `docs/SLOWDOWN.md` | The newest version of the method: what was questioned, what changed, its simulated test |
-| `docs/PRACTICE_RUNS.md`, `shop/study/capacity.py` | The next laptop session: plan, pass mark and the measuring program |
+| `docs/PRACTICE_RUNS.md`, `shop/study/capacity.py` | Laptop session of 31 December: plan, pass mark and the measuring program |
 | `docs/SECOND_APP.md`, `second-app/` | The second application, Train Ticket: why, whether it fits, and a script to try it |
 | `prior/` | Earlier simulations. Not evidence |
 | `CLAUDE.md` | The research rules |

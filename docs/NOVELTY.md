@@ -184,5 +184,5 @@ preparation too. That is good for the paper: it makes the preparation useful bey
 - **What belongs to us:** Kubernetes with our launch pods and our top-up. Nobody ships it, so it is no competitor. It is always reported, because it shows whether our autoscaler is needed at all.
 - **Which part does what:** our method with a constant room, without request weights, without the top-up.
 
-## Next
-A measurement and twelve practice runs on the shop: [plan and pass mark](PRACTICE_RUNS.md).
+## On the shop
+Twelve practice runs on the cluster agree with the picture above: ours 21 s of poor service, Kubernetes with our preparation 24 s, ordinary Kubernetes by request rate 54 s. The lead over Prophet (28 s) was too small for the [pass mark](PRACTICE_RUNS.md). They are practice, not results ([details](../pilot/results/shop-practice-runs/README.md)).

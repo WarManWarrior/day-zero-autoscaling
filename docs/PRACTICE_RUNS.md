@@ -1,4 +1,6 @@
-# The next laptop session: plan and pass mark
+# Laptop session of 31 December: plan and pass mark
+
+**Done: the pass mark was missed** ([what came out](../pilot/results/shop-practice-runs/README.md)). The plan below is unchanged.
 
 Application: the 12-service shop (`shop/`), first launch, up to 600 users. **Written before anything ran.** Everything here is a measurement or a practice run, never a result. Nothing starts until the owner gives a time.
 

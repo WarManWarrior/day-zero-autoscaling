@@ -53,8 +53,12 @@ def inside(service, command):
 
 
 def cpu_seconds(service):
-    words = inside(service, READ).split()
-    return int(words[1]) / 1e6 if words[0] == "usage_usec" else int(words[0]) / 1e9
+    """Of all its pods together: `exec deploy/...` would read only one of them."""
+    total = 0.0
+    for pod in run("get", "pods", "-l", f"app={service}", "-o", "name").split():
+        words = run("exec", pod, "--", "sh", "-c", READ).split()
+        total += int(words[1]) / 1e6 if words[0] == "usage_usec" else int(words[0]) / 1e9
+    return total
 
 
 def memory_mb(service, field):

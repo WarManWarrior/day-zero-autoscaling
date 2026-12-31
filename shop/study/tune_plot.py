@@ -176,7 +176,52 @@ def tickets(folder):
     plot.save(fig, TICKETS, "memory-and-copies", "Train Ticket: does it fit in the laptop's memory?", "")
 
 
+def practice():
+    """The practice runs of docs/PRACTICE_RUNS.md: every run, with the best earlier competitor for comparison."""
+    both = [tune.scores(d) for d in tune.PLAN_ROUNDS]
+    rows = [(k, [(p, b[k][p]) for b in both for p in sorted(b.get(k, {}))]) for k in (("seeded", 2.0), ("hpa_rate_topup", 0.85), ("hpa_rate", 0.85))]
+    rows.append((("prophet", 0.5), sorted(tune.scores()["prophet", 0.5].items())))
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True, layout="constrained")
+    for i, label in enumerate((POOR, CPU + ", all services")):
+        ax = axes[i]
+        for y, ((arm, v), runs) in enumerate(reversed(rows)):
+            mean, shade = st.mean(r[i] for _, r in runs), plot.BLUE if arm == "seeded" else plot.OTHER
+            ax.plot([mean, mean], [y - 0.3, y + 0.3], color=plot.INK, linewidth=2, label="Mean" if y == 0 else None)
+            for n, (p, r) in enumerate(runs):               # a little apart, because some runs are equal
+                ax.plot(r[i], y + 0.16 * (n - (len(runs) - 1) / 2), MARKS[PATTERNS.index(p)], color=shade, markersize=8, markeredgecolor="white",
+                        label=f"Pattern {p}" if y == 0 else None)
+            ax.annotate(f"{mean:,.0f}", (1, y), xycoords=("axes fraction", "data"), ha="right", va="center", color=plot.INK)
+        ax.set_xlim(0, 1.16 * max(r[i] for _, runs in rows for _, r in runs))
+        ax.set_xlabel(label)
+    names = {"seeded": "Ours, seeded forecast", "prophet": "Prophet (50%), only two runs,\nfrom the night before"}
+    axes[0].set_yticks(range(len(rows)), [names.get(a, f"{NAMES[a]} (85%)") for (a, _), _ in reversed(rows)], color=plot.INK)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper right", ncols=3)
+    fig.supxlabel(SHOP.replace("TRIAL RUNS", "PRACTICE RUNS") + "\nEach mark is one run of ten minutes. Numbers at the right: means. Lower is better.", fontsize=8, color=plot.SOFT)
+    plot.save(fig, study.KIT / "results/shop-practice-runs", "practice", "Shop: the newest method in 12 practice runs, 31 December 2026", "")
+
+
+def slowdown():
+    """CPU for each storefront request, from capacity.py."""
+    def cost(name):
+        r = json.loads((study.SLOWDOWN.parent / f"step-{name}.json").read_text())
+        return 1000 * r["cpu"]["storefront"] / sum(n for b, n in r["answered"].items() if b.startswith("r_storefront_"))
+    fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True, layout="constrained")
+    for ax, names, ticks, title, label in (
+            (axes[0], [f"shop-{u}" for u in (150, 300, 600)], ["150 users,\n1 pod", "300 users,\n2 pods", "600 users,\n3 pods"], "The whole shop grows", "Users and storefront pods"),
+            (axes[1], [f"burn-{b}" for b in (0, 2, 4)], ["0", "2", "4"], "Same 300 users and 2 pods, busier laptop", "Processors kept busy by something else")):
+        bars = ax.bar(ticks, [cost(n) for n in names], width=0.5, color=plot.BLUE)
+        ax.bar_label(bars, fmt="%.2f", padding=3, color=plot.INK)
+        ax.set_title(title, fontweight="bold")
+        ax.set_xlabel(label)
+    axes[0].set_ylabel("CPU for each request (ms)")
+    axes[0].set_ylim(0, 5.2)
+    fig.supxlabel("Application: e-commerce shop (12 services), storefront service, steady users for 90 s.  A MEASUREMENT, NOT A RESULT. No autoscaler was running.", fontsize=8, color=plot.SOFT)
+    plot.save(fig, study.KIT / "results/shop-practice-runs", "slowdown", "Shop: a busier laptop makes each request cost more CPU", "")
+
+
 def main():
+    practice()
+    slowdown()
     found = tune.scores()
     ideal = st.mean(tune.ideal(json.loads(study.COSTS.read_text()), json.loads((study.HERE / f"patterns/launch-{p}.json").read_text())["knots"]) for p in PATTERNS)
     settings(found, ideal)
