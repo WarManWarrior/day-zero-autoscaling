@@ -127,6 +127,7 @@ def tickets(folder):
     """Memory and copies while 600 passengers use Train Ticket."""
     mixes = sorted(p.parent for p in folder.glob("*/found.json"))
     fig, axes = plt.subplots(2, len(mixes), figsize=(5.5 * len(mixes), 5.6), sharex=True, sharey="row", squeeze=False, layout="constrained")
+    most = 0
     for col, mix in enumerate(mixes):
         rows = [json.loads(x) for x in (mix / "watch.jsonl").read_text().splitlines()]
         t = [(r["time"] - rows[0]["time"]) / 60 for r in rows]
@@ -137,7 +138,8 @@ def tickets(folder):
         top.set_title(f"Mix of actions: {mix.name}", fontweight="bold")
         low.step(t, [sum(n for s, n in r["pods"][0].items() if s.startswith("ts-")) for r in rows], where="post", color=plot.BLUE, linewidth=2)
         low.axhline(28, color=plot.SOFT, linewidth=1, linestyle=":", label="One copy of each service (28)")
-        low.set_ylim(bottom=0)
+        most = max(most, *(sum(n for s, n in r["pods"][0].items() if s.startswith("ts-")) for r in rows))
+        low.set_ylim(0, 1.15 * most)
         low.set_xlabel("Minutes")
     axes[0][0].set_ylabel("Memory (GB)")
     axes[1][0].set_ylabel("Copies ready, all services")

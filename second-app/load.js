@@ -86,5 +86,5 @@ export function handleSummary(data) {
     text += `${name.padEnd(12)} ${show(time, 'med').toFixed(0).padStart(7)} ${show(time, 'p(95)').toFixed(0).padStart(8)} ${(100 * show(bad, 'rate')).toFixed(1).padStart(7)}%\n`;
   }
   text += `requests ${show(data.metrics.http_reqs, 'count')}, ${show(data.metrics.http_reqs, 'rate').toFixed(1)}/s; properly answered ${(100 * show(data.metrics.checks, 'rate')).toFixed(1)}%\n`;
-  return { stdout: text, [`${__ENV.OUT || '.'}/k6-summary.json`]: JSON.stringify(data) };
+  return { stdout: text, [`${__ENV.OUT || '.'}/k6-summary.json`]: JSON.stringify({ ...data, setup_data: undefined }) }; // without the log-in token
 }
