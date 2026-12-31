@@ -38,6 +38,7 @@ HPA_CPU, HPA_RATE = 0.80, 0.75                          # shares of one pod: the
 NODE, NETWORK = "k3d-pilot-server-0", "k3d-pilot"
 LOAD_CPUS, SCALER_CPUS = os.environ.get("LOAD_CPUS", "10-11"), os.environ.get("SCALER_CPUS", "12-13")      # apart: 12 Prophets are busy
 COSTS, STATE = HERE / "costs.json", HERE / "order.json"
+SLOWDOWN = HERE / "trials/capacity/costs.json"
 RESULTS = KIT / "results/real-traffic-shop"
 # load.js's actions and shares: action -> front-door paths it asks for
 ACTIONS = {"home": ["/"], "shelf": ["/"], "currency": ["/currency"], "product": ["/product"], "search": ["/search"], "add": ["/cart/add"],
@@ -326,6 +327,9 @@ def one_run(out, arm, pattern, setting=None):
     if arm in ("elastic", "seeded") or arm.endswith("_topup"):
         # A pod of this shop is one Python process, which can't use more than one whole processor.
         costs = {s: {**c, "top_up": min(2.0, 1 / c["pod_cores"])} for s, c in costs.items()}
+        if SLOWDOWN.exists():                           # how much more a request costs when more of the shop is running (capacity.py)
+            slower = json.loads(SLOWDOWN.read_text())
+            costs = {s: {**c, "cpu_factor": slower[s]["cpu_factor"]} for s, c in costs.items()}
     (out / "costs.json").write_text(json.dumps(costs))
     if arm in NEEDS_PEAK or arm.endswith(("_plan", "_topup")):
         (out / "peak.json").write_text(json.dumps(peak_rates()))

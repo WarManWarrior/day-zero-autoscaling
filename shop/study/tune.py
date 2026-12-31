@@ -25,7 +25,7 @@ PATTERNS = [6, 7]                                       # the first two apps' pa
 GRID = {"steady": [0.75, 0.85, 0.95], "steady_reactive": [0.75, 0.85, 0.95], "hpa_rate": [0.65, 0.75, 0.85], "hpa_cpu": [0.60, 0.70, 0.80],
         "prophet": [0.60, 0.70, 0.80]}
 ADDED = {"relief": GRID["steady"], "relief_reactive": GRID["steady"]}         # changed after the first six trials: `run --added`, docs/TRIALS.md
-PLAN = {"seeded": [2.0], "hpa_rate_topup": [0.85], "hpa_rate": [0.85]}       # twice each: `run --plan`, docs/NOVELTY.md. For `seeded`, the setting
+PLAN = {"seeded": [2.0], "hpa_rate_topup": [0.85], "hpa_rate": [0.85]}       # twice each: `run --plan`, docs/PRACTICE_RUNS.md. For `seeded`, the setting
 PLAN_ROUNDS = [HERE / f"trials/seeded-{n}" for n in (1, 2)]     # is how many times its average miss the forecast keeps free
 REFERENCE = ("ours", 0.75)                              # the method before the CPU fix, exactly as judged. Shown, never tuned
 MAX_CPU, TIE = 1.35, 5                                  # the pilot's tuning rule (campaign.choose)
@@ -146,6 +146,8 @@ def put_away(out, why):
 def run_plan(until):
     """Every run once, then every run again: one run says little (the repeats of 31 December)."""
     global TRIALS
+    if not study.SLOWDOWN.exists():
+        raise SystemExit("run capacity.py first: the method needs to know how much pods slow down (docs/PRACTICE_RUNS.md)")
     for n, TRIALS in enumerate(PLAN_ROUNDS):
         if not run(until, plan_jobs(n)):
             return False
@@ -188,7 +190,7 @@ def main():
     ap.add_argument("what", choices=["list", "run", "stop", "report"])
     ap.add_argument("--until", type=datetime.fromisoformat, help="with the time zone, for example 2026-12-31T07:15+05:30")
     ap.add_argument("--added", action="store_true", help="the runs added later (docs/TRIALS.md), not the first plan's")
-    ap.add_argument("--plan", action="store_true", help="the runs with the CPU top-up (docs/METHOD_SEARCH.md)")
+    ap.add_argument("--plan", action="store_true", help="the practice runs in docs/PRACTICE_RUNS.md")
     a = ap.parse_args()
     if a.what == "run":
         if a.until and not a.until.tzinfo:
