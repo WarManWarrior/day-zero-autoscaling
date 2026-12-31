@@ -40,5 +40,6 @@ The runs are in the order round 1 (patterns 6, 7), round 2 (patterns 6, 7).
   Neither change touches an autoscaler or the scoring. The runs' `env.txt` shows commit `1f50fa1`, without these two changes.
 - Learning costs from live CPU raised some small services by 10-56%, although the measurement above found their costs to be right or too high. This looks like an error in the learning and needs checking before judged runs. It costs CPU and doesn't explain the poor service.
 - The laptop was idle except for two short moments in our first run (an Office helper and OneDrive, 5-7% of the CPU).
+- `capacity.py report` gives somewhat other figures from the committed files than on the laptop, because the measured one-pod costs on the laptop differ from the committed copy. The graph above uses only raw CPU and request counts, so it isn't affected. The laptop's copy still has to be added.
 
 Raw data: `shop/study/trials/seeded-1`, `seeded-2` and `capacity`. Graphs: `shop/study/tune_plot.py`.
