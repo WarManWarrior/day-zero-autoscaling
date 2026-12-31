@@ -122,9 +122,7 @@ def combine(rows, calls, startups):
 
 def answered():
     """Requests each backend has answered properly. Those that HAProxy turned away used no CPU in a pod."""
-    import urllib.request
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://localhost:30404/metrics", timeout=5) as r:
-        page = r.read().decode()
+    page = sh("docker", "exec", NODE, "wget", "-qO-", "http://localhost:30404/metrics")     # from inside: not every cluster maps this port to the machine
     out = {}
     for name, n in re.findall(r'haproxy_backend_http_responses_total\{proxy="(r_[^"]+)",code="[23]xx"\} (\S+)', page):
         out[name] = out.get(name, 0) + float(n)
