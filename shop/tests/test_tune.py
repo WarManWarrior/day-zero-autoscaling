@@ -106,6 +106,7 @@ def test_plan_runs_come_twice_and_stop_safely(place, monkeypatch):
 
     monkeypatch.setattr(tune.study, "one_run", one_run)
     assert not tune.run_plan(math.inf) and len(ran) == 4
+    tune.STOP.unlink()                                                      # what starting again does
     assert tune.run_plan(math.inf) and len(ran) == len(set(ran)) == 12
     assert [r[0] for r in ran] == ["a"] * 6 + ["b"] * 6
 
@@ -117,3 +118,13 @@ def test_scores_can_read_the_repeats(place, tmp_path):
     (other / "costs.json").write_text(tune.study.COSTS.read_text())
     (other / "pattern.json").write_text((tune.study.HERE / "patterns/launch-6.json").read_text())
     assert tune.scores() == {} and list(tune.scores(tmp_path / "again")) == [("ours", 0.75)]
+
+
+def test_runs_beside_prophet_are_new_patterns_in_a_fixed_order():
+    jobs = [tune.beside_jobs(n) for n in (0, 1)]
+    assert jobs == [tune.beside_jobs(n) for n in (0, 1)] and jobs[0] != jobs[1]
+    for round_ in jobs:
+        assert sorted(round_) == sorted((a, v[0], p) for a, v in tune.BESIDE.items() for p in (8, 9))
+    for p in (8, 9):
+        knots = json.loads((tune.HERE / f"patterns/launch-{p}.json").read_text())["knots"]
+        assert knots[-1][0] == 600 and max(r for _, r in knots) == 600

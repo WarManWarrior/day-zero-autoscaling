@@ -27,6 +27,8 @@ GRID = {"steady": [0.75, 0.85, 0.95], "steady_reactive": [0.75, 0.85, 0.95], "hp
 ADDED = {"relief": GRID["steady"], "relief_reactive": GRID["steady"]}         # changed after the first six trials: `run --added`, docs/TRIALS.md
 PLAN = {"seeded": [2.0], "hpa_rate_topup": [0.85], "hpa_rate": [0.85]}       # twice each: `run --plan`, docs/PRACTICE_RUNS.md. For `seeded`, the setting
 PLAN_ROUNDS = [HERE / f"trials/seeded-{n}" for n in (1, 2)]     # is how many times its average miss the forecast keeps free
+BESIDE = {"seeded": [2.0], "prophet": [0.50], "hpa_rate": [0.85]}            # `run --beside-prophet`, docs/PRACTICE_PROPHET.md, twice each on new patterns
+BESIDE_PATTERNS, BESIDE_ROUNDS = [8, 9], [HERE / f"trials/prophet-{n}" for n in (1, 2)]
 REFERENCE = ("ours", 0.75)                              # the method before the CPU fix, exactly as judged. Shown, never tuned
 MAX_CPU, TIE = 1.35, 5                                  # the pilot's tuning rule (campaign.choose)
 RUN_SECONDS = 15 * 60                                   # a run takes about 13 minutes
@@ -43,9 +45,9 @@ def first_jobs():
     return jobs
 
 
-def added_jobs(grid=ADDED, seed=20261231):
+def added_jobs(grid=ADDED, seed=20261231, patterns=PATTERNS):
     rng, jobs = random.Random(seed), []
-    for p in PATTERNS:
+    for p in patterns:
         block = [(a, v, p) for a, values in grid.items() for v in values]
         rng.shuffle(block)
         jobs += block
@@ -143,15 +145,20 @@ def put_away(out, why):
     shutil.move(out, keep)
 
 
-def run_plan(until):
+def beside_jobs(n):
+    return added_jobs(BESIDE, 20270103 + n, BESIDE_PATTERNS)
+
+
+def run_plan(until, rounds=None, jobs=plan_jobs):
     """Every run once, then every run again: one run says little (the repeats of 31 December)."""
     global TRIALS
+    rounds = rounds or PLAN_ROUNDS
     if not study.SLOWDOWN.exists():
         raise SystemExit("run capacity.py first: the method needs to know how much pods slow down (docs/PRACTICE_RUNS.md)")
-    for n, TRIALS in enumerate(PLAN_ROUNDS):
-        if not run(until, plan_jobs(n)):
+    for n, TRIALS in enumerate(rounds):
+        if not run(until, jobs(n)):
             return False
-    both = [scores(d) for d in PLAN_ROUNDS]
+    both = [scores(d) for d in rounds]
     print("MEANS OF BOTH ROUNDS, TRIALS AND NOT RESULTS")
     for a, v in both[0]:
         runs = [x for b in both for x in b.get((a, v), {}).values()]
@@ -162,7 +169,6 @@ def run_plan(until):
 
 def run(until, added=None):
     TRIALS.mkdir(parents=True, exist_ok=True)
-    STOP.unlink(missing_ok=True)
     settled = (all(do(j, until) for j in added) if added else
                all(do(j, until) for j in first_jobs()) and all(do(j, until) for j in extra_jobs()))
     say("ALL TRIALS SETTLED" if settled else "STOPPED before the next run; `run` goes on from here")
@@ -191,14 +197,17 @@ def main():
     ap.add_argument("--until", type=datetime.fromisoformat, help="with the time zone, for example 2026-12-31T07:15+05:30")
     ap.add_argument("--added", action="store_true", help="the runs added later (docs/TRIALS.md), not the first plan's")
     ap.add_argument("--plan", action="store_true", help="the practice runs in docs/PRACTICE_RUNS.md")
+    ap.add_argument("--beside-prophet", action="store_true", help="the practice runs in docs/PRACTICE_PROPHET.md")
     a = ap.parse_args()
     if a.what == "run":
         if a.until and not a.until.tzinfo:
             ap.error("--until needs its time zone")
         with open("/tmp/pilot-run.lock", "w") as lock:  # shared with the pilot and shop_study.py: never two runs at once
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            STOP.parent.mkdir(parents=True, exist_ok=True)
+            STOP.unlink(missing_ok=True)                # here and not in each round, or a stop asked for between rounds would be lost
             until = a.until.timestamp() if a.until else math.inf
-            raise SystemExit(0 if (run_plan(until) if a.plan else run(until, added_jobs() if a.added else None)) else 3)     # 3: stopped, more to do
+            raise SystemExit(0 if (run_plan(until) if a.plan else run_plan(until, BESIDE_ROUNDS, beside_jobs) if a.beside_prophet else run(until, added_jobs() if a.added else None)) else 3)     # 3: stopped, more to do
     elif a.what == "stop":
         STOP.touch()
     elif a.what == "report":
