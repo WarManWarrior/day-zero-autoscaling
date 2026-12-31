@@ -39,9 +39,9 @@ def new_apps(calls):
     return sorted(found, key=lambda a: (-sum(a[2]), a[0]))
 
 
-def knots(bins, peak=PEAK):
+def knots(bins, peak=PEAK, width=BIN):
     """[second, requests/s] every 5 s. Before the first middle it rises from zero, as in our generated launch."""
-    points = [(0, 0), *((BIN * (i + 0.5), n * peak / max(bins)) for i, n in enumerate(bins)), (WINDOW, bins[-1] * peak / max(bins))]
+    points = [(0, 0), *((width * (i + 0.5), n * peak / max(bins)) for i, n in enumerate(bins)), (WINDOW, bins[-1] * peak / max(bins))]
     out, i = [], 0
     for t in range(0, WINDOW + 1, STEP):
         while t > points[i + 1][0]:
