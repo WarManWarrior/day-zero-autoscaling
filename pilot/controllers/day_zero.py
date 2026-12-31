@@ -514,12 +514,16 @@ class DayZeroPolicy:
         return policy
 
     @classmethod
-    def seeded(cls, costs: RouteCosts, peak_rates: dict[str, float], **settings: object) -> DayZeroPolicy:
+    def seeded(cls, costs: RouteCosts, peak_rates: dict[str, float], top_up: bool = True, **settings: object) -> DayZeroPolicy:
         """One forecast, seeded before launch and corrected by live traffic (docs/NOVELTY.md). Before launch: expected users, their usual requests, what
         each costs and the start-up time. From live traffic: more users, the real mix, and how far the forecast is usually off.
-        No CPU top-up, no pods kept for another reason."""
-        policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=0.0, rise=0.0), "misses": Misses(),
-                                                   "crowd": Crowd(peak_rates, damping_seconds=4.0), "outgrow": 0.1, **settings})
+        `top_up` is a borrowed helper: with it running pods can get more CPU for a moment, so the forecast keeps less room and pods go sooner.
+        It multiplies only pods that are there, so then the number of pods to launch with is also the fewest ever kept."""
+        launch = 3.5 * Misses.first * math.sqrt((costs.startup_seconds + cls.interval_seconds) / 20.0) if top_up else 0.0
+        policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=launch, rise=0.0), "misses": Misses(times=2.2 if top_up else 3.5),
+                                                   "crowd": Crowd(peak_rates, damping_seconds=4.0), "outgrow": 0.1, "top_up": TopUp() if top_up else None,
+                                                   **settings})
+        policy.limits.hold_seconds = 20.0 if top_up else 30.0
         return policy
 
     def cpu_now(self, now: float, rates: dict[str, float], waiting: dict[str, float], ready: int) -> float:

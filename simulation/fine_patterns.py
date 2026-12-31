@@ -7,6 +7,7 @@ Same source and licence as pilot/traces.py. Writes ten-minute windows that start
   because those are the patterns kept for judged cluster runs. Counts of the smaller apps are averaged over 15 s.
 - last.json: as fresh.json, but from 2,000 and 700 calls, because few busy windows were left. None overlaps another or one in fine.json or fresh.json.
 - next.json: as last.json, from 1,000 and 400 calls. None overlaps any of the above.
+- final.json: as next.json, from 1,000 and 300 calls and up to eight for each app. None overlaps any of the above.
 """
 import bisect
 import collections
@@ -17,7 +18,7 @@ import sys
 from pathlib import Path
 
 
-def windows(calls, rng, least, most=float("inf"), after=0.0, smooth=False, used=()):
+def windows(calls, rng, least, most=float("inf"), after=0.0, smooth=False, used=(), each=4):
     out = []
     taken = collections.defaultdict(list)
     for x in used:
@@ -40,7 +41,7 @@ def windows(calls, rng, least, most=float("inf"), after=0.0, smooth=False, used=
                 taken[app[:8]].append(start)
             out.append({"app": app[:8], "start": round(start), "calls": j - i, "bins": bins})
             found += 1
-            if found == 4:
+            if found == each:
                 break
     return out
 
@@ -65,7 +66,10 @@ def main():
     seen = seen + last
     upcoming = both(windows({a: t for a, t in calls.items() if a[:8] in busy}, random.Random(75), 1000, after=1200, used=seen, smooth=True),
                     windows({a: t for a, t in calls.items() if a[:8] not in busy}, random.Random(76), 400, 3000, 1200, smooth=True, used=seen))
-    for name, rows in (("fine", fine), ("fresh", both(again, others)), ("last", last), ("next", upcoming)):
+    seen = seen + upcoming
+    final = both(windows({a: t for a, t in calls.items() if a[:8] in busy}, random.Random(77), 1000, after=1200, used=seen, smooth=True, each=8),
+                 windows({a: t for a, t in calls.items() if a[:8] not in busy}, random.Random(78), 300, 3000, 1200, smooth=True, used=seen, each=8))
+    for name, rows in (("fine", fine), ("fresh", both(again, others)), ("last", last), ("next", upcoming), ("final", final)):
         (Path(__file__).parent / f"{name}.json").write_text("[\n" + ",\n".join(json.dumps(x) for x in rows) + "\n]\n")
         print(name, len(rows))
 

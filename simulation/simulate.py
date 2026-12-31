@@ -5,6 +5,7 @@
   python3 simulation/simulate.py rules       one shortage is enough, against weighted averages and against reacting to slow requests
   python3 simulation/simulate.py plan        the launch plan on new applications whose pods start in 5, 15 and 40 s; writes plan.json
   python3 simulation/simulate.py next        the seeded forecast on unseen windows (docs/NOVELTY.md); writes next-test.json
+  python3 simulation/simulate.py final       the same with the borrowed CPU top-up; writes final-test.json
   python3 simulation/simulate.py learning    not simulated: tests cost learning on CPU readings saved in the pilot's real runs
 
 Our method is the real code from pilot/controllers/day_zero.py. The cluster, the ordinary autoscaler and most applications are made up.
@@ -443,7 +444,7 @@ NEXT_SETS = {"busy apps": (101, 9), "other apps": (102, 3)}     # seed, made-up 
 def seeded(costs, peak, guess=1.0, times=3.5, first=0.08, fixed=None, even_mix=False, **crowd):
     """`fixed`: no forecast at all, only this constant share of the busiest moment as spare room."""
     peak = {r: guess * (sum(peak.values()) / len(peak) if even_mix else v) for r, v in peak.items()}
-    settings = {"misses": None, "plan": LaunchPlan(peak, share=0.0, rise=fixed / (costs.startup_seconds + STEP))} if fixed else {"misses": Misses(first, times)}
+    settings = {"top_up": False, "misses": None, "plan": LaunchPlan(peak, share=0.0, rise=fixed / (costs.startup_seconds + STEP))} if fixed else {"top_up": False, "misses": Misses(first, times)}
     p = DayZeroPolicy.seeded(costs, peak, limits=ReplicaLimits(n_max=MAX_PODS), crowd=Crowd(peak, **{"damping_seconds": 1e-9 if fixed else 4.0, **crowd}), **settings)
     return lambda t, r, n: p.decide(t, r, n)["pods"]
 
@@ -511,6 +512,80 @@ def report_next(rows):
         print(f"{arm}: late {st.mean(known):+.0%} on average over {len(known)} sets" if known else f"{arm}: never comparable")
 
 
+# --- the second test: the seeded forecast with the borrowed top-up, against Kubernetes with the same (docs/NOVELTY.md) ----------------------
+FINAL_SETS = {"busy apps": (111, 3), "other apps": (112, 2)}
+
+
+def helped(costs, peak, guess=1.0, times=2.2, fixed=None, **crowd):
+    """seeded() with the CPU top-up: (decide, top_up). `fixed`: no forecast at all, for pods or for CPU, only this constant spare room."""
+    peak = {r: guess * v for r, v in peak.items()}
+    p = DayZeroPolicy.seeded(costs, peak, limits=ReplicaLimits(n_max=MAX_PODS), misses=None if fixed else Misses(times=times),
+                             crowd=Crowd(peak, **{"damping_seconds": 1e-9 if fixed else 4.0, **crowd}))
+    if fixed:
+        p.plan = replace(p.plan, rise=fixed / (costs.startup_seconds + STEP))
+    return (lambda t, r, n: p.decide(t, r, n)["pods"]), lambda t, rates, waiting, ready: p.top_up.size(t, costs.demand(rates) * p._growth, waiting, ready, costs)
+
+
+FEW, FINAL_FILLS = (0.8, 1.4, 1.8, 2.2, 2.6, 3.2), (0.7, 0.75, 0.8, 0.85, 0.9, 0.95)
+FINAL_ARMS = {
+    "helped": (FEW, lambda c, peak, x: helped(c, peak, times=x)),
+    "on_rate": ((0.75,), lambda c, peak, x: (on_rate(c, x), None)),
+    "on_rate with launch pods and top-up": (FINAL_FILLS, lambda c, peak, x: with_top_up(rate_with_launch_pods(c, peak, x), c)),
+    "on_rate with top-up": (FINAL_FILLS, lambda c, peak, x: with_top_up(on_rate(c, x), c)),
+    "no forecast, fixed room": ((0.001, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5), lambda c, peak, x: helped(c, peak, fixed=x)),
+    "no request weights": (FEW, lambda c, peak, x: helped(c, peak, times=x, usual=0.0)),
+    "elastic, the method before": ((0.5,), lambda c, peak, x: elastic(c, peak, share=x)),
+    "seeded, no top-up": ((3.5,), lambda c, peak, x: (seeded(c, peak), None)),
+    "half the users expected": ((2.2,), lambda c, peak, x: helped(c, peak, guess=0.5)),
+    "30% too few users expected": ((2.2,), lambda c, peak, x: helped(c, peak, guess=0.7)),
+    "30% too many users expected": ((2.2,), lambda c, peak, x: helped(c, peak, guess=1.3))}
+RIVALS = "on_rate with launch pods and top-up", "on_rate with top-up", "no forecast, fixed room", "no request weights"
+
+
+def final_job(args):
+    name, boot, arm, setting = args
+    seed, each = FINAL_SETS[name]
+    got = []
+    for k, (share, services, series) in enumerate(plan_traffic(name, random.Random(seed), "final.json", each)):
+        full = [(float(t), dict.fromkeys(share, 0.0)) for t in range(-60, 1, 5)] + series
+        one = []
+        for i, c in enumerate(services):
+            c = replace(c, startup_seconds=float(boot), top_up=1.0 if (k + i) % 3 == 0 else 2.0)        # as in the last test
+            decide, top_up = FINAL_ARMS[arm][1](c, {a: 200 * s for a, s in share.items()}, setting)
+            one.append(run(full, c, decide, boot + 1, max(1.0, 2.5 * max(c.cpu_seconds.values()) / c.pod_cores), top_up=top_up))
+        got.append([sum(x) for x in zip(*one)])
+    return [st.mean(x) for x in zip(*got)]
+
+
+def final():
+    jobs = [(s, b, a, x) for s in FINAL_SETS for b in BOOTS for a, (settings, _) in FINAL_ARMS.items() for x in settings]
+    with Pool() as pool:
+        rows = [{"set": f"{s}, pods start in {b} s", "arm": a, "setting": x, "cpu": round(r[0], 1), "late": round(r[1], 2)}
+                for (s, b, a, x), r in zip(jobs, pool.map(final_job, jobs, chunksize=1))]
+    (HERE / "final-test.json").write_text(json.dumps(rows, indent=1))
+    report_final(rows)
+
+
+def report_final(rows):
+    longer = {a: [] for a in RIVALS}
+    for name in dict.fromkeys(r["set"] for r in rows):
+        at = {(r["arm"], r["setting"]): (r["cpu"], r["late"]) for r in rows if r["set"] == name}
+        (cpu0, late0), chosen = at["on_rate", 0.75], at["helped", 2.2]
+        print(f"{name}: on_rate late {late0:.0f} s, CPU {cpu0:.0f}")
+        for arm, (settings, _) in FINAL_ARMS.items():
+            if arm in RIVALS:
+                same = late_at(rows, name, arm, chosen[0])
+                longer[arm].append(None if same is None else same / chosen[1] - 1)
+                print(f"  {arm:36s} at our CPU: " + ("out of range" if same is None else f"late {same:.0f}, {same / chosen[1] - 1:+.0%} against ours"))
+            elif arm != "on_rate":
+                cpu, late = at[arm, 2.2 if arm == "helped" else settings[0]]
+                ok = late <= 0.7 * late0 and late <= late0 - 10 and cpu <= 1.1 * cpu0
+                print(f"  {arm:36s} late {late:4.0f} ({late / late0 - 1:+.0%}), CPU {cpu / cpu0 - 1:+.1%} {'meets' if ok else 'misses'} the rule")
+    for arm, x in longer.items():
+        known = [v for v in x if v is not None]
+        print(f"{arm}: late {st.mean(known):+.0%} on average over {len(known)} sets" if known else f"{arm}: never comparable")
+
+
 def plan():
     fills = 0.55, 0.65, 0.75, 0.85, 0.95, 1.0
     jobs = [(s, b, a, f) for s in PLAN_SETS for b in BOOTS for a in PLAN_ARMS for f in ((CHOSEN,) if "too" in a else fills)]
@@ -545,4 +620,4 @@ def tuning():
 
 
 if __name__ == "__main__":
-    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules, "plan": plan, "last": last, "next": next_test}[sys.argv[1]]()
+    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules, "plan": plan, "last": last, "next": next_test, "final": final}[sys.argv[1]]()
