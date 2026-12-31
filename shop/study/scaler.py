@@ -11,6 +11,8 @@ Both use the pilot's code from pilot/controllers. What differs from the pilot:
   on a cluster. Their fill target still has to be tuned there.
 - relief, relief_reactive: steady after its first trials (docs/TRIALS.md). One more pod whenever all pods are full, pods kept for 60 s like
   everybody else's, and learning may raise the measured costs but not lower them.
+- planned: relief_reactive with a launch plan, frequency weights and a look-ahead on the whole crowd (docs/LAUNCH_PLAN.md). Needs --peak-rates: the requests per second to
+  expect of each kind at the busiest moment. Not yet run on a cluster.
 - prophet: this service's CPU use, and its own CPU limit.
 """
 import argparse
@@ -23,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from day_zero import CostLearner, DayZeroController, DayZeroPolicy, FullPods, ReplicaLimits, RouteCosts, cores
+from day_zero import CostLearner, DayZeroController, DayZeroPolicy, FullPods, LaunchPlan, ReplicaLimits, RouteCosts, cores
 from prophet_scaler import POD_CORES, ProphetPolicy
 
 INTERVAL = 5.0
@@ -47,7 +49,11 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
     path = Path(tempfile.mkdtemp()) / "costs.json"
     path.write_text(json.dumps(costs))
     loaded, limits = RouteCosts.load(path), ReplicaLimits(n_max=a.max_pods)
-    if arm in STEADY:
+    if arm == "planned":
+        peak = json.loads(a.peak_rates.read_text())
+        plan = LaunchPlan(peak, **({"share": a.target} if a.target else {}))
+        policy = DayZeroPolicy.planned(loaded, peak, plan=plan, limits=limits, learner=CostLearner(low=1.0), relief=FullPods())
+    elif arm in STEADY:
         relief = arm.startswith("relief")
         policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(low=1.0) if relief else CostLearner(),
                                       relief=FullPods() if relief else None, **{**STEADY[arm], **chosen})
@@ -89,14 +95,17 @@ def main():
     from kubernetes import client, config
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("arm", choices=[*SETTINGS, *STEADY, "prophet"])
+    ap.add_argument("arm", choices=[*SETTINGS, *STEADY, "planned", "prophet"])
     ap.add_argument("--costs", type=Path, required=True)
     ap.add_argument("--max-pods", type=int, required=True)
     ap.add_argument("--metrics-url", required=True)
     ap.add_argument("--namespace", required=True)
     ap.add_argument("--front-door", required=True, help="for example r_storefront_")
-    ap.add_argument("--target", type=float, help="share of a pod to fill, instead of the usual one (for tuning)")
+    ap.add_argument("--target", type=float, help="share of a pod to fill, instead of the usual one (for tuning). For planned: the plan's share")
+    ap.add_argument("--peak-rates", type=Path, help="planned only: {kind of request: how many per second to expect at the busiest moment}")
     a = ap.parse_args()
+    if a.arm == "planned" and not a.peak_rates:
+        ap.error("planned needs --peak-rates")
     config.load_kube_config()
     logging.getLogger("cmdstanpy").setLevel(logging.WARNING)
     threads = []

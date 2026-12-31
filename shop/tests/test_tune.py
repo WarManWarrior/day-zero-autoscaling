@@ -89,6 +89,26 @@ def test_added_runs_mirror_the_first_plan():
     assert tune.choose(found("relief", {0.75: (5, 0, 1.3), 0.85: (30, 0, 1.2)}), "relief") is None
 
 
+def test_plan_runs_come_twice_and_stop_safely(place, monkeypatch):
+    monkeypatch.setattr(tune, "PLAN_ROUNDS", [place / "a", place / "b"])
+    monkeypatch.setattr(tune.study, "sh", lambda *a, **k: None)
+    monkeypatch.setattr(tune.study, "say", print, raising=False)
+    ran = []
+
+    def one_run(out, arm, pattern, setting):
+        out.mkdir()
+        (out / "costs.json").write_text(tune.study.COSTS.read_text())
+        (out / "pattern.json").write_text((tune.study.HERE / f"patterns/launch-{pattern}.json").read_text())
+        ran.append((out.parent.name, arm, setting, pattern))
+        if len(ran) == 4:
+            tune.STOP.touch()
+
+    monkeypatch.setattr(tune.study, "one_run", one_run)
+    assert not tune.run_plan(math.inf) and len(ran) == 4
+    assert tune.run_plan(math.inf) and len(ran) == len(set(ran)) == 12
+    assert [r[0] for r in ran] == ["a"] * 6 + ["b"] * 6
+
+
 def test_scores_can_read_the_repeats(place, tmp_path):
     other = tmp_path / "again/ours-0.75-pattern-6"
     other.mkdir(parents=True)

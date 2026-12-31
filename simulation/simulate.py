@@ -3,6 +3,7 @@
   python3 simulation/simulate.py check       replay the shop's real runs and compare with what the cluster did
   python3 simulation/simulate.py held-out    the comparison fixed in simulation/README.md; writes held-out.json
   python3 simulation/simulate.py rules       one shortage is enough, against weighted averages and against reacting to slow requests
+  python3 simulation/simulate.py plan        the launch plan on new applications whose pods start in 5, 15 and 40 s; writes plan.json
   python3 simulation/simulate.py learning    not simulated: tests cost learning on CPU readings saved in the pilot's real runs
 
 Our method is the real code from pilot/controllers/day_zero.py. The cluster, the ordinary autoscaler and most applications are made up.
@@ -21,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "pilot/controllers"))
-from day_zero import CostLearner, DayZeroPolicy, ReplicaLimits, RouteCosts  # noqa: E402
+from day_zero import CostLearner, Crowd, DayZeroPolicy, LaunchPlan, ReplicaLimits, RouteCosts  # noqa: E402
 
 SHOP = ROOT / "shop/study"
 MAX_PODS, STEP, WINDOW = 8, 5.0, 600
@@ -311,6 +312,75 @@ def rules():
             print(f"  {name:57} {cpu:6.0f} core-s, {late:5.0f} s short")
 
 
+def planned(costs, peak, fill=1.0, **crowd):
+    p = DayZeroPolicy.planned(costs, peak, fill=fill, limits=ReplicaLimits(n_max=MAX_PODS), crowd=Crowd(peak, **crowd))
+    return lambda t, r, n: p.decide(t, r, n)["pods"]
+
+
+def rate_with_plan(costs, peak, fill=0.75):
+    """The request-rate autoscaler, with the smallest number of pods for each service taken from our plan for an idle service."""
+    plan = LaunchPlan(peak)
+    least = min(MAX_PODS, math.ceil(plan.pods(dict.fromkeys(peak, 0.0), costs.startup_seconds + STEP, costs, MAX_PODS) - 1e-9))
+    rate = on_rate(costs, fill)
+    return lambda t, r, n: max(least, rate(t, r, n))
+
+
+BOOTS = 5, 15, 40
+PLAN_SETS = {"busy apps": 81, "other apps": 82}       # real calls every 5 s: fresh.json
+PLAN_ARMS = {
+    "on_rate": lambda c, peak, f: on_rate(c, f), "on_rate, our plan": rate_with_plan, "planned": planned,
+    "planned, no look-ahead": lambda c, peak, f: planned(c, peak, f, damping_seconds=1e-9),
+    "planned, no frequency weights": lambda c, peak, f: planned(c, peak, f, usual=0.0),
+    "planned, 30% too few users expected": lambda c, peak, f: planned(c, {r: 0.7 * v for r, v in peak.items()}, f),
+    "planned, 30% too many": lambda c, peak, f: planned(c, {r: 1.3 * v for r, v in peak.items()}, f)}
+CHOSEN = 1.0
+
+
+def plan_traffic(name, rng):
+    """One application's traffic after another: ({action: share}, services, series)"""
+    for x in json.loads((HERE / "fresh.json").read_text()):
+        if x["set"] == name:
+            top = max(st.mean(x["bins"][max(0, i - 1):i + 2]) for i in range(120))  # 15 s, so that one odd count doesn't set the scale
+            for _ in range(3):
+                share, services = application(rng)
+                yield share, services, [(STEP * (i + 1), {a: poisson(rng, 200 * n / top * STEP * s) / STEP for a, s in share.items()})
+                                        for i, n in enumerate(x["bins"])]
+
+
+def plan_job(args):
+    name, boot, arm, fill = args
+    got = []
+    for share, services, series in plan_traffic(name, random.Random(PLAN_SETS[name])):
+        none, peak = dict.fromkeys(share, 0.0), {a: 200 * s for a, s in share.items()}
+        # As on the cluster, the autoscaler runs for an idle minute before the first user.
+        full = [(float(t), none) for t in range(-60, 1, 5)] + series
+        one = [run(full, c, PLAN_ARMS[arm](c, peak, fill), c.startup_seconds + 1, max(1.0, 2.5 * max(c.cpu_seconds.values()) / c.pod_cores))
+               for c in (replace(c, startup_seconds=float(boot)) for c in services)]
+        got.append([sum(x) for x in zip(*one)])
+    return [st.mean(x) for x in zip(*got)]
+
+
+def plan():
+    fills = 0.55, 0.65, 0.75, 0.85, 0.95, 1.0
+    jobs = [(s, b, a, f) for s in PLAN_SETS for b in BOOTS for a in PLAN_ARMS for f in ((CHOSEN,) if "too" in a else fills)]
+    with Pool() as pool:
+        rows = [{"set": f"{s}, pods start in {b} s", "arm": a, "fill": f, "cpu": r[0], "late": r[1]}
+                for (s, b, a, f), r in zip(jobs, pool.map(plan_job, jobs, chunksize=1))]
+    (HERE / "plan.json").write_text(json.dumps([{**r, "cpu": round(r["cpu"], 1), "late": round(r["late"], 2)} for r in rows], indent=1))
+    for name in dict.fromkeys(r["set"] for r in rows):
+        at = {(r["arm"], r["fill"]): r for r in rows if r["set"] == name}
+        rate, ours = at["on_rate", 0.75], at["planned", CHOSEN]
+        ok = ours["late"] <= 0.7 * rate["late"] and ours["late"] <= rate["late"] - 10 and ours["cpu"] <= 1.1 * rate["cpu"]
+        print(f"{name}: {'PASS' if ok else 'FAIL'}: late {ours['late']:.0f} s against {rate['late']:.0f} ({ours['late'] / rate['late'] - 1:+.0%}), "
+              f"CPU {ours['cpu']:.0f} against {rate['cpu']:.0f} ({ours['cpu'] / rate['cpu'] - 1:+.1%})")
+        for a in PLAN_ARMS:
+            if "too" in a:
+                print(f"    {a}: late {at[a, CHOSEN]['late']:.0f} s, CPU {at[a, CHOSEN]['cpu'] / rate['cpu'] - 1:+.1%}")
+            elif a != "planned":
+                x = late_at(rows, name, a, ours["cpu"])
+                print(f"    at our CPU, {a}: " + ("out of range" if x is None else f"{x:.0f} s; ours {ours['late'] / x - 1:+.0%}"))
+
+
 def held_out():
     p = patterns()
     compare({"new apps' traffic": (2, p["new"][5:], 5), "older apps' traffic": (3, p["old"], 4)}, HERE / "held-out.json")
@@ -324,4 +394,4 @@ def tuning():
 
 
 if __name__ == "__main__":
-    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules}[sys.argv[1]]()
+    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules, "plan": plan}[sys.argv[1]]()

@@ -22,6 +22,9 @@ Since then the method has been changed to spend less CPU, to learn costs from li
 but service got worse. After a correction, our method without its forecast was level with the best competitors, and the forecast didn't help. These are trials, not results
 ([shop](../pilot/results/shop-tuning-trials/README.md), [Train Ticket](../pilot/results/train-ticket-check/README.md)).
 
+The newest version is `DayZeroPolicy.planned` ([`LAUNCH_PLAN.md`](LAUNCH_PLAN.md)). It keeps spare pods worked out before launch, judges rare requests by their usual share, and looks ahead on all requests together. It has only been
+simulated: its last test narrowly failed (five of six cases passed). `shop/study/tune.py run --plan` starts its practice runs, which wait for the owner's go-ahead.
+
 ## Where things are
 | Path | Contents |
 | --- | --- |
