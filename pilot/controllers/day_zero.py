@@ -120,7 +120,7 @@ class RouteCosts:
     pod_cores: float
     startup_seconds: float
     # (pods, how many times the measured cost a request takes with that many pods running)
-    cpu_factor: tuple[tuple[int, float], ...] = ((1, 1.0),)
+    cpu_factor: tuple[tuple[float, float], ...] = ((1, 1.0),)
     # Extra memory a request holds x how long it holds it, and the memory one pod has for that. None: scale on CPU only.
     memory_mb_seconds: dict[str, float] = field(default_factory=dict)
     pod_memory_mb: float | None = None
@@ -159,6 +159,13 @@ class RouteCosts:
             if pods <= n1:
                 return f0 + (f1 - f0) * (pods - n0) / (n1 - n0)
         return points[-1][1]
+
+    def at_busiest(self, peak_rates: dict[str, float], n_max: int) -> RouteCosts:
+        """The same costs, but never counting on more work per pod than at the busiest moment expected, however few pods run now.
+        With still more pods than that, each is counted on for even less (docs/SLOWDOWN.md)."""
+        most = self.pods_for(self.demand({r: v for r, v in peak_rates.items() if r in self.cpu_seconds}), 1.0, n_max)
+        at_most = self.factor(most)
+        return replace(self, cpu_factor=((most, at_most), *((n, max(f, at_most)) for n, f in self.cpu_factor if n > most)))
 
     def pods_for(self, demand: float, fill: float, n_max: int) -> float:
         """Smallest number of pods, as a fraction, that covers this demand when priced at that number."""
@@ -478,6 +485,7 @@ class DayZeroPolicy:
     outgrow: float | None = None    # when more users come than expected, expect this share more than are here (None: keep to what was expected)
     top_up: TopUp | None = None
     misses: Misses | None = None    # learn the plan's spare room from the forecast's own misses, instead of LaunchPlan.rise
+    busiest: dict[str, float] | None = None     # price every request as slow as at this moment (None: as measured for the pods there are)
     startup_seconds: float = field(init=False)
     _growth: float = field(default=1.0, init=False)
     _crowds: list[float] = field(default_factory=list, init=False)
@@ -488,6 +496,11 @@ class DayZeroPolicy:
 
     def __post_init__(self) -> None:
         self.startup_seconds = self.costs.startup_seconds
+        self.use(self.costs)
+
+    def use(self, costs: RouteCosts) -> None:
+        """Costs measured before release. Again when a new version is released."""
+        self.costs = costs.at_busiest(self.busiest, self.limits.n_max) if self.busiest else costs
 
     @classmethod
     def steady(cls, costs: RouteCosts, **settings: object) -> DayZeroPolicy:
@@ -514,13 +527,18 @@ class DayZeroPolicy:
         return policy
 
     @classmethod
-    def seeded(cls, costs: RouteCosts, peak_rates: dict[str, float], top_up: bool = True, **settings: object) -> DayZeroPolicy:
+    def seeded(cls, costs: RouteCosts, peak_rates: dict[str, float], top_up: bool = True, trust: float = 0.8,
+               **settings: object) -> DayZeroPolicy:
         """One forecast, seeded before launch and corrected by live traffic (docs/NOVELTY.md). Before launch: expected users, their usual requests, what
         each costs and the start-up time. From live traffic: more users, the real mix, and how far the forecast is usually off.
         `top_up` is a borrowed helper: with it running pods can get more CPU for a moment, so the forecast keeps less room and pods go sooner.
-        It multiplies only pods that are there, so then the number of pods to launch with is also the fewest ever kept."""
-        launch = 3.5 * Misses.first * math.sqrt((costs.startup_seconds + cls.interval_seconds) / 20.0) if top_up else 0.0
-        policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=launch, rise=0.0), "misses": Misses(times=2.2 if top_up else 3.5),
+        It multiplies only pods that are there, so then the number of pods to launch with is also the fewest ever kept.
+        `trust`: plan for this share of the expected users. Too few planned costs little, because the plan grows as soon as more come; too many
+        costs CPU for as long as the service runs."""
+        everyone, peak_rates = peak_rates, {r: v * trust for r, v in peak_rates.items()}
+        misses = settings.pop("misses", Misses(times=2.0 if top_up else 3.5))
+        launch = misses.times * misses.first * math.sqrt((costs.startup_seconds + cls.interval_seconds) / 20.0) if top_up and misses else 0.0
+        policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=launch, rise=0.0), "misses": misses, "busiest": everyone,
                                                    "crowd": Crowd(peak_rates, damping_seconds=4.0), "outgrow": 0.1, "top_up": TopUp() if top_up else None,
                                                    **settings})
         policy.limits.hold_seconds = 20.0 if top_up else 30.0
@@ -530,7 +548,13 @@ class DayZeroPolicy:
         """How many times its usual CPU each ready pod should have. rates: of the last few seconds. waiting: requests not yet answered."""
         if not self.top_up:
             return 1.0
-        return self.top_up.size(now, self.prices.demand(rates) * self._growth, self.prices.demand(waiting), ready, self.costs)
+        slower = self.costs.factor(ready)       # the same request takes more CPU when more pods are running
+        return self.top_up.size(now, self.prices.demand(rates) * self._growth * slower, self.prices.demand(waiting) * slower, ready, self.costs)
+
+    @property
+    def most_cores(self) -> float:
+        """The most CPU one pod can use, with the top-up if there is one. Only a pod that uses all of this is full."""
+        return self.costs.pod_cores * (min(self.top_up.most, self.costs.top_up) if self.top_up else 1.0)
 
     def _expect_more(self, users: float) -> None:
         """More came than expected: plan for them, and a little more. Three readings together, so that one odd count changes nothing."""
@@ -698,7 +722,7 @@ class DayZeroController:
     def _reload_costs(self) -> None:
         text = self.costs_path.read_text(encoding="utf-8")
         if text != self._costs_text:
-            self.policy.costs = RouteCosts.load(self.costs_path)
+            self.policy.use(RouteCosts.load(self.costs_path))
             self._costs_text = text
             for part in (self.policy.check, self.policy.learner):
                 if part:
@@ -770,7 +794,7 @@ class DayZeroController:
                 now, self._ready, current, reading, parse_answered(page), self.policy.costs
             )
             relief = self.policy.relief
-            return full, relief is not None and relief.observe(now, self._ready, current, reading, self.policy.costs.pod_cores)
+            return full, relief is not None and relief.observe(now, self._ready, current, reading, self.policy.most_cores)
         except Exception as exc:
             self.log("check_error", error=f"{type(exc).__name__}: {exc}")
             return False, False
