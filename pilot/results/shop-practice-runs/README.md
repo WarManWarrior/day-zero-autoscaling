@@ -31,15 +31,17 @@ The runs are in the order round 1 (patterns 6, 7), round 2 (patterns 6, 7).
 ![CPU for each storefront request](slowdown.png)
 
 - **The busy machine is the cause.** With the same users and pods, four busy processors made a storefront request cost 27% more CPU. By the rule in the plan, the figures therefore hold for this laptop and this application only.
-- **The correction changed almost nothing here.** It works from the shop's cost file, which was measured on nearly full pods and is higher than what these steps showed. The correction never lowers a cost, so it stayed at 1.0 for all services but two (1.01 or less). The simulated gain from it is **not** confirmed on the cluster.
+- **The correction changed almost nothing in these runs, partly because of our mistake.** It works from the shop's cost file. For the storefront, photos, reports and sign-ins that file was already too high, because it was measured on nearly full pods, and the correction never lowers a cost. For catalog, currency and cart it was 16-24% too low at 600 users,
+  and the measuring program missed that: it compared CPU with the calls each service answered, while the autoscaler works from requests at the front door. All three stayed at one pod in every run, so we expect little effect on the scores, but that isn't tested. The program and `trials/capacity/costs.json` were corrected
+  afterwards; each run's own `costs.json` shows what it really used. The simulated gain from the correction is **not** confirmed on the cluster.
 - **A pod with twice the CPU did twice the work**, 1.97 times. It was only about 35% busy, so this doesn't show what it can carry at most.
 
 ## Checks
 - All 12 runs were valid the first time. None of the 3,308 changes of CPU failed.
 - Two scripts were corrected during the measurement, before the practice runs: `answered()` now reads the request counts from inside the cluster, and `measure.py` now adds up the CPU of all pods of a service instead of reading one. A step measured wrongly was set aside in `shop/study/trials/capacity/discarded` and repeated.
   Neither change touches an autoscaler or the scoring. The runs' `env.txt` shows commit `1f50fa1`, without these two changes.
-- Learning costs from live CPU raised some small services by 10-56%, although the measurement above found their costs to be right or too high. This looks like an error in the learning and needs checking before judged runs. It costs CPU and doesn't explain the poor service.
+- Learning costs from live CPU raised catalog, currency and cart by 10-56%. The corrected measurement agrees that their costs were too low (16-24%), so the learning went the right way and probably too far.
 - The laptop was idle except for two short moments in our first run (an Office helper and OneDrive, 5-7% of the CPU).
-- `capacity.py report` gives somewhat other figures from the committed files than on the laptop, because the measured one-pod costs on the laptop differ from the committed copy. The graph above uses only raw CPU and request counts, so it isn't affected. The laptop's copy still has to be added.
+- The costs measured on the laptop one pod at a time, which the first version of the report used, are in `trials/capacity/alone`.
 
 Raw data: `shop/study/trials/seeded-1`, `seeded-2` and `capacity`. Graphs: `shop/study/tune_plot.py`.
