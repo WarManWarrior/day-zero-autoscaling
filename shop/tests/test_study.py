@@ -199,15 +199,14 @@ def test_seeded_and_the_top_up_beside_kubernetes(monkeypatch, tmp_path):
 
 def test_slowdown_is_measured_against_the_costs_file_and_never_falls():
     import capacity
-    costs = {"storefront": {"cpu_seconds": {}, "pod_cores": 0.5, "loaded_factor": 2.0}, "photos": {"cpu_seconds": {}, "pod_cores": 0.5}}
-    alone = {"storefront": {"r_a": 0.01}, "photos": {"r_b": 0.1}}
+    costs = {"storefront": {"cpu_seconds": {"r_a": 0.02}, "pod_cores": 0.5}, "photos": {"cpu_seconds": {"r_b": 0.1}, "pod_cores": 0.5}}
 
     def row(users, pods, cpu, requests):
         return {"step": f"shop-{users}", "users": users, "pods": {"storefront": pods, "photos": 1}, "cpu": {"storefront": cpu, "photos": 0.1},
                 "seconds": {"storefront": 100, "photos": 100}, "idle": {"storefront": 0.01, "photos": 0}, "answered": {"r_a": requests, "r_b": 1}}
     rows = [row(600, 3, 135, 6000), row(150, 1, 31, 1500), row(300, 2, 80, 3000)]      # 132/120, 30/30 and 78/60, without the idle use
-    assert capacity.cpu_factor(rows, "storefront", costs, alone) == [[1, 1.0], [2, 1.3], [3, 1.3]]
-    assert capacity.cpu_factor(rows, "photos", costs, alone) == [[1, 1.0]]              # one photo says nothing
+    assert capacity.cpu_factor(rows, "storefront", costs) == [[1, 1.0], [2, 1.3], [3, 1.3]]
+    assert capacity.cpu_factor(rows, "photos", costs) == [[1, 1.0]]              # one photo says nothing
 
 
 def test_capacity_steps_fit_the_machine():

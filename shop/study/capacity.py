@@ -78,18 +78,18 @@ def idle_use(costs):
     return {s: (b - first[s][0]) / (t - first[s][1]) for s, (b, t) in measure.read_all(list(costs)).items()}
 
 
-def per_request(row, service, costs, alone):
-    """CPU really used / CPU that costs.json explains by the requests this service answered. None if it had too little to do."""
-    explained = sum(n * alone[service].get(r, 0) for r, n in row["answered"].items()) * costs[service].get("loaded_factor", 1.0)
+def per_request(row, service, costs):
+    """CPU really used / CPU that costs.json explains by the front-door requests, which is how the autoscaler works it out. None if it had too little to do."""
+    explained = sum(n * costs[service]["cpu_seconds"].get(r, 0) for r, n in row["answered"].items())
     used = row["cpu"][service] - row["idle"][service] * row["pods"][service] * row["seconds"][service]
     return used / explained if explained > 0.05 * row["seconds"][service] * costs[service]["pod_cores"] else None
 
 
-def cpu_factor(rows, service, costs, alone):
+def cpu_factor(rows, service, costs):
     """[[pods, times costs.json]] from the steps where the whole shop grows. Never falls, because a small dip is noise and would mean fewer pods."""
     out, worst = [], 1.0
     for row in sorted((r for r in rows if r["step"].startswith("shop-")), key=lambda r: r["users"]):
-        f = per_request(row, service, costs, alone)
+        f = per_request(row, service, costs)
         if f:
             worst = max(worst, f)
             out = [x for x in out if x[0] != row["pods"][service]] + [[row["pods"][service], round(worst, 3)]]
@@ -98,18 +98,17 @@ def cpu_factor(rows, service, costs, alone):
 
 def report():
     costs = json.loads(study.COSTS.read_text())
-    alone = {s: json.loads((HERE.parent / f"out/costs/{s}.json").read_text())["cpu_seconds"] for s in costs}
     rows = [json.loads(p.read_text()) for p in sorted(OUT.glob("step-*.json"))]
     print("A MEASUREMENT ON THE SHOP, NOT A RESULT. CPU per request, as a multiple of costs.json (pods)")
     for s in costs:
-        cells = [(r["step"], per_request(r, s, costs, alone), r["pods"][s]) for r in rows]
+        cells = [(r["step"], per_request(r, s, costs), r["pods"][s]) for r in rows]
         print(f"{s:16s}" + "  ".join(f"{n} {f:.2f} ({p})" if f else f"{n} - ({p})" for n, f, p in cells))
     for r in rows:
         front = sum(n for b, n in r["answered"].items() if b.startswith("r_storefront_")) / r["seconds"]["storefront"]
         busy = r["cpu"]["storefront"] / r["seconds"]["storefront"] / r["pods"]["storefront"] / costs["storefront"]["pod_cores"] / r["size"]
         print(f"{r['step']:9s} front door answered {front:6.1f}/s with {r['pods']['storefront']} pods, {busy:.0%} busy")
     if {n for n, *_ in SHOP} <= {r["step"] for r in rows}:
-        (OUT / "costs.json").write_text(json.dumps({s: {**c, "cpu_factor": cpu_factor(rows, s, costs, alone)} for s, c in costs.items()}, indent=1))
+        (OUT / "costs.json").write_text(json.dumps({s: {**c, "cpu_factor": cpu_factor(rows, s, costs)} for s, c in costs.items()}, indent=1))
         say(f"wrote {OUT / 'costs.json'}")
 
 
