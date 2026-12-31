@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "pilot/controllers"))
-from day_zero import CostLearner, Crowd, DayZeroPolicy, LaunchPlan, ReplicaLimits, RouteCosts  # noqa: E402
+from day_zero import CostLearner, Crowd, DayZeroPolicy, LaunchPlan, ReplicaLimits, RouteCosts, TopUp  # noqa: E402
 
 SHOP = ROOT / "shop/study"
 MAX_PODS, STEP, WINDOW = 8, 5.0, 600
@@ -30,11 +30,14 @@ FILLS = (0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90)
 
 
 # --- one service -------------------------------------------------------------------------------------------------------------------
-def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None):
+def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None, top_up=None):
     """series: [(second, {route: requests/s})]. Returns (CPU set aside in core-seconds, seconds in which work waits longer than `slow`
     or memory runs out).
+    top_up(second, rates, waiting core-seconds, ready pods), asked every second with the counts of the last 5 s, says how many times its usual CPU
+    a ready pod gets. It works after 1 s, giving it back takes 4 s, and all of it counts as CPU set aside.
     A new pod serves after `boot`; a removed one holds its CPU for `linger`; an overloaded pod gets less done; callers give up in the end."""
     ready_at, leaving, waiting, held, late, was_late = [-1e9], [], 0.0, 0.0, 0.0, 0.0
+    sizes = [1.0]                                           # of the last 4 s
     busy = []                                               # share of the ready pods' CPU in use, each second
     for (t, rates), (t2, coming) in zip(series, series[1:]):
         if watch is not None:
@@ -52,13 +55,16 @@ def run(series, costs, decide, boot, slow=1.0, linger=4.0, watch=None):
             u = t + i * h
             leaving = [x for x in leaving if x > u]
             ready = max(1, sum(x <= u for x in ready_at))
-            serving = ready * costs.pod_cores
+            serving = ready * costs.pod_cores * sizes[-1]
+            if top_up:
+                last_5 = {r: ((5 - i) * rates.get(r, 0.0) + i * coming.get(r, 0.0)) / 5 for r in {**rates, **coming}}
+                sizes = [*sizes, top_up(u, last_5, waiting, ready)][-5:]
             if waiting > 0.3 * costs.pod_cores:
                 serving *= 0.8                      # on the laptop a full pod fell from 109 to 82 requests/s
             busy.append(min(1.0, (waiting / h + demand) / serving))
             waiting = max(0.0, waiting + (demand - serving) * h)
             if 0 <= u < WINDOW:
-                held += (len(ready_at) + len(leaving)) * costs.pod_cores * h
+                held += (len(ready_at) + len(leaving) + ready * (max(sizes) - 1)) * costs.pod_cores * h
                 late += h * (waiting / serving > slow or memory > ready)
             waiting = min(waiting, max(slow, 3.0) * serving)
     return held, late
@@ -317,9 +323,9 @@ def planned(costs, peak, fill=1.0, **crowd):
     return lambda t, r, n: p.decide(t, r, n)["pods"]
 
 
-def rate_with_plan(costs, peak, fill=0.75):
+def rate_with_plan(costs, peak, fill=0.75, share=0.3):
     """The request-rate autoscaler, with the smallest number of pods for each service taken from our plan for an idle service."""
-    plan = LaunchPlan(peak)
+    plan = LaunchPlan(peak, share=share)
     least = min(MAX_PODS, math.ceil(plan.pods(dict.fromkeys(peak, 0.0), costs.startup_seconds + STEP, costs, MAX_PODS) - 1e-9))
     rate = on_rate(costs, fill)
     return lambda t, r, n: max(least, rate(t, r, n))
@@ -336,12 +342,12 @@ PLAN_ARMS = {
 CHOSEN = 1.0
 
 
-def plan_traffic(name, rng):
+def plan_traffic(name, rng, file="fresh.json", each=3):
     """One application's traffic after another: ({action: share}, services, series)"""
-    for x in json.loads((HERE / "fresh.json").read_text()):
+    for x in json.loads((HERE / file).read_text()):
         if x["set"] == name:
             top = max(st.mean(x["bins"][max(0, i - 1):i + 2]) for i in range(120))  # 15 s, so that one odd count doesn't set the scale
-            for _ in range(3):
+            for _ in range(each):
                 share, services = application(rng)
                 yield share, services, [(STEP * (i + 1), {a: poisson(rng, 200 * n / top * STEP * s) / STEP for a, s in share.items()})
                                         for i, n in enumerate(x["bins"])]
@@ -358,6 +364,75 @@ def plan_job(args):
                for c in (replace(c, startup_seconds=float(boot)) for c in services)]
         got.append([sum(x) for x in zip(*one)])
     return [st.mean(x) for x in zip(*got)]
+
+
+# --- the last test of the elastic method (docs/METHOD_SEARCH.md) ---------------------------------------------------------------------
+LAST_SETS = {"busy apps": 91, "other apps": 92}       # windows nobody had looked at: last.json
+SHARES = 0.35, 0.5, 0.65
+
+
+def elastic(costs, peak, guess=1.0, share=0.5, top_up=True, **crowd):
+    """(decide, top_up). `guess`: how many of the users who will come were expected."""
+    peak = {r: v * guess * 0.8 for r, v in peak.items()}
+    p = DayZeroPolicy.elastic(costs, peak, trust=1.0, limits=ReplicaLimits(n_max=MAX_PODS), plan=LaunchPlan(peak, share=share, rise=0.002),
+                              crowd=Crowd(peak, **{"damping_seconds": 5.0, **crowd}))
+    size = lambda t, rates, waiting, ready: p.top_up.size(t, costs.demand(rates) * p._growth, waiting, ready, costs)     # noqa: E731
+    return lambda t, r, n: p.decide(t, r, n)["pods"], size if top_up else None
+
+
+def with_top_up(decide, costs):
+    top_up = TopUp()
+    return decide, lambda t, rates, waiting, ready: top_up.size(t, costs.demand(rates), waiting, ready, costs)
+
+
+FILLS = 0.70, 0.75, 0.80, 0.85
+LAST_ARMS = {       # name: (settings to try, how to make it). The first four: the method as fixed, and it without each of its parts
+    "elastic": (SHARES, lambda c, peak, x: elastic(c, peak, share=x)),
+    "elastic, no look-ahead": ((*SHARES, 0.8), lambda c, peak, x: elastic(c, peak, share=x, damping_seconds=1e-9)),
+    "elastic, no frequency weights": (SHARES, lambda c, peak, x: elastic(c, peak, share=x, usual=0.0)),
+    "elastic, no top-up": ((0.5,), lambda c, peak, x: elastic(c, peak, share=x, top_up=False)),
+    **{f"elastic, {name} users expected": ((0.5,), lambda c, peak, x, g=g: elastic(c, peak, guess=g, share=x))
+       for name, g in (("half the", 0.5), ("30% too few", 0.7), ("30% too many", 1.3))},
+    "on_rate": ((0.75,), lambda c, peak, x: (on_rate(c, x), None)),
+    "on_rate with top-up": (FILLS, lambda c, peak, x: with_top_up(on_rate(c, x), c)),
+    "on_rate with top-up and plan": (FILLS, lambda c, peak, x: with_top_up(rate_with_plan(c, {r: 0.8 * v for r, v in peak.items()}, x, 0.5), c))}
+
+
+def last_job(args):
+    name, boot, arm, setting = args
+    got = []
+    for k, (share, services, series) in enumerate(plan_traffic(name, random.Random(LAST_SETS[name]), "last.json", {"busy apps": 12, "other apps": 4}[name])):
+        full = [(float(t), dict.fromkeys(share, 0.0)) for t in range(-60, 1, 5)] + series
+        one = []
+        for i, c in enumerate(services):
+            # In a third of the services a pod can't use more CPU than it has, as with one busy thread on a whole processor.
+            c = replace(c, startup_seconds=float(boot), top_up=1.0 if (k + i) % 3 == 0 else 2.0)
+            decide, top_up = LAST_ARMS[arm][1](c, {a: 200 * s for a, s in share.items()}, setting)
+            one.append(run(full, c, decide, boot + 1, max(1.0, 2.5 * max(c.cpu_seconds.values()) / c.pod_cores), top_up=top_up))
+        got.append([sum(x) for x in zip(*one)])
+    return [st.mean(x) for x in zip(*got)]
+
+
+def last():
+    jobs = [(s, b, a, x) for s in LAST_SETS for b in BOOTS for a, (settings, _) in LAST_ARMS.items() for x in settings]
+    with Pool() as pool:
+        rows = [{"set": f"{s}, pods start in {b} s", "arm": a, "setting": x, "cpu": round(r[0], 1), "late": round(r[1], 2)}
+                for (s, b, a, x), r in zip(jobs, pool.map(last_job, jobs, chunksize=1))]
+    (HERE / "last-test.json").write_text(json.dumps(rows, indent=1))
+    report_last(rows)
+
+
+def report_last(rows):
+    for name in dict.fromkeys(r["set"] for r in rows):
+        at = {(r["arm"], r["setting"]): (r["cpu"], r["late"]) for r in rows if r["set"] == name}
+        (cpu0, late0), chosen = at["on_rate", 0.75], at["elastic", 0.5]
+        print(f"{name}: on_rate late {late0:.0f} s, CPU {cpu0:.0f}")
+        for arm in LAST_ARMS:
+            cpu, late = at.get((arm, 0.5), at.get((arm, 0.75)))
+            ok = late <= 0.7 * late0 and late <= late0 - 10 and cpu <= 1.1 * cpu0
+            same = late_at(rows, name, arm, chosen[0])
+            print(f"  {arm:38s} late {late:4.0f} ({late / late0 - 1:+.0%}), CPU {cpu / cpu0 - 1:+.1%} {'meets' if ok else 'misses'} the rule"
+                  + (f"; at elastic's CPU late {same / chosen[1] - 1:+.0%} against elastic" if same is not None and arm != "elastic" else ""))
 
 
 def plan():
@@ -394,4 +469,4 @@ def tuning():
 
 
 if __name__ == "__main__":
-    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules, "plan": plan}[sys.argv[1]]()
+    {"check": check, "tuning": tuning, "held-out": held_out, "learning": learning, "rules": rules, "plan": plan, "last": last}[sys.argv[1]]()
