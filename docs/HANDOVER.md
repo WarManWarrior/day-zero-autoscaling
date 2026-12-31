@@ -18,7 +18,9 @@ On the 12-service shop, at first launch only and with 600 users following real A
 ([results](../pilot/results/real-traffic-shop/README.md)).
 
 Since then the method has been changed to spend less CPU, to learn costs from live CPU and to count memory, in a way that isn't tied to any application
-([`CPU_FIX.md`](CPU_FIX.md)). In simulation the extra CPU fell from about 50% to about 10%, and the forecast added little. No cluster run has tested this yet.
+([`CPU_FIX.md`](CPU_FIX.md)). In tuning trials on the shop (30-31 December) the CPU fell by 25%
+but service got worse. After a correction, our method without its forecast was level with the best competitors, and the forecast didn't help. These are trials, not results
+([shop](../pilot/results/shop-tuning-trials/README.md), [Train Ticket](../pilot/results/train-ticket-check/README.md)).
 
 ## Where things are
 | Path | Contents |

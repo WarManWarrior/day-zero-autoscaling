@@ -334,7 +334,7 @@ Done, on saved data and in simulation only: [the CPU fix, cost learning and memo
 
 The order agreed with the owner on 30 December 2026. Steps 3 to 5 wait for the owner's go-ahead:
 1. Done in the cloud: Train Ticket prepared, with its Kubernetes set-up, load script and request costs.
-2. **Approved for the night of 30 December 2026** ([plan and rule](TRIALS.md)): short trial runs on the shop and Train Ticket. They tune every autoscaler equally and are then thrown away. Ours runs with and without the
+2. **Done on 30-31 December 2026** ([plan and rule](TRIALS.md), [shop](../pilot/results/shop-tuning-trials/README.md), [Train Ticket](../pilot/results/train-ticket-check/README.md)): short trial runs on the shop and Train Ticket. They tune every autoscaler equally and are then thrown away. Ours runs with and without the
    forecast at the same fill target.
 3. Fix the rule, settings and new traffic patterns in writing. The [second round](SECOND_ROUND.md) was designed before the CPU fix. The owner wants one
    method for launches and releases, so decide here whether it tests the fixed method. Its success rule stays as confirmed.

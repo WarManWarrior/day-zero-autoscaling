@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 OUT, TICKETS = study.KIT / "results/shop-tuning-trials", study.KIT / "results/train-ticket-check"
 NAMES = {"steady": "Ours, CPU fix", "steady_reactive": "Ours, CPU fix,\nno forecast", "hpa_rate": "Kubernetes, request rate", "hpa_cpu": "Kubernetes, CPU",
-         "prophet": "Prophet", "relief": "Ours, CPU fix + relief", "relief_reactive": "Ours, CPU fix + relief,\nno forecast", "ours": "Ours before the CPU fix"}
+         "prophet": "Prophet", "relief": "Ours, corrected", "relief_reactive": "Ours, corrected,\nno forecast", "ours": "Ours before the CPU fix"}
 SHOP = "Application: e-commerce shop (12 services), up to 600 users, Azure traffic patterns 6 and 7, first launch.  TRIAL RUNS, NOT RESULTS"
 POOR, CPU = f"Seconds of poor service, of {study.WINDOW}", "CPU set aside (core-seconds)"
 MARKS = "o", "D"
@@ -75,19 +75,20 @@ def compared(found):
 
 def forecast(found):
     """With and without the forecast, everything else the same."""
-    pairs = [(v, p) for v in sorted(v for a, v in found if a == "steady") for p in PATTERNS if p in found.get(("steady", v), {}) and p in found.get(("steady_reactive", v), {})]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True, layout="constrained")
+    pairs = [(m, v, p) for m in ("relief", "steady") for v in sorted(v for a, v in found if a == m) for p in PATTERNS
+             if p in found[m, v] and p in found.get((m + "_reactive", v), {})]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 1.4 + 0.28 * len(pairs)), sharey=True, layout="constrained")
     for i, label in enumerate((POOR, CPU + ", all services")):
-        for y, (v, p) in enumerate(reversed(pairs)):
-            a, b = found["steady_reactive", v][p][i], found["steady", v][p][i]
+        for y, (m, v, p) in enumerate(reversed(pairs)):
+            a, b = found[m + "_reactive", v][p][i], found[m, v][p][i]
             axes[i].plot([a, b], [y, y], color=plot.GRID, linewidth=3, zorder=1)
             axes[i].plot(a, y, "o", color=plot.OTHER, markersize=9, label="Without the forecast" if y == 0 else None)
             axes[i].plot(b, y, "D", color=plot.BLUE, markersize=7, label="With the forecast" if y == 0 else None)
         axes[i].set_xlabel(label)
         axes[i].margins(x=0.08)
-    axes[0].set_yticks(range(len(pairs)), [f"Fill {v:.0%}, pattern {p}" for v, p in reversed(pairs)], color=plot.INK)
+    axes[0].set_yticks(range(len(pairs)), [f"{NAMES[m]}, {v:.0%}, pattern {p}" for m, v, p in reversed(pairs)], color=plot.INK)
     fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper right", ncols=2)
-    fig.supxlabel(SHOP + "\nMethod: ours after the CPU fix. One run each, so small differences may be chance. Further left is better.", fontsize=8, color=plot.SOFT)
+    fig.supxlabel(SHOP + "\nMethod: ours, before and after its correction, at each setting. One run each, so small differences may be chance. Further left is better.", fontsize=8, color=plot.SOFT)
     plot.save(fig, OUT, "forecast", "Shop: does the forecast help?", "")
 
 
