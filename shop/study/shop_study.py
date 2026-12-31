@@ -27,13 +27,13 @@ KIT = HERE.parents[1] / "pilot"
 sys.path[:0] = [str(HERE.parent), str(KIT), str(KIT / "controllers")]
 import judge  # noqa: E402  (the pilot's limits and verdict)
 import manifests  # noqa: E402
-from day_zero import LaunchPlan, RouteCosts, cores, megabytes  # noqa: E402
+from day_zero import DayZeroPolicy, LaunchPlan, RouteCosts, cores, megabytes  # noqa: E402
 
 ARMS, PATTERNS, USERS = ["ours", "reactive_costs", "hpa_rate", "hpa_cpu", "prophet"], [1, 2, 3, 4, 5], 600
 MAX_PODS, WINDOW, BIN = 8, 600, 5
 POOR_SHARE, POOR_LEAST = 0.05, 2                        # five seconds are poor if more than this share of one kind's requests was, and
 KINDS = "light", "login", "heavy"                       # at least two: one slow request among a few photos is chance
-NEEDS_PEAK = "planned", "elastic", "top_up_only"         # autoscalers that are told how many users to expect
+NEEDS_PEAK = "planned", "elastic", "seeded", "top_up_only"         # autoscalers that are told how many users to expect
 HPA_CPU, HPA_RATE = 0.80, 0.75                          # shares of one pod: the pilot's tuned settings
 NODE, NETWORK = "k3d-pilot-server-0", "k3d-pilot"
 LOAD_CPUS, SCALER_CPUS = os.environ.get("LOAD_CPUS", "10-11"), os.environ.get("SCALER_CPUS", "12-13")      # apart: 12 Prophets are busy
@@ -197,7 +197,7 @@ def rate_target(costs, share=HPA_RATE):
 
 def scalers(arm, costs, share=None):
     """The Kubernetes objects of the two ordinary autoscalers, one per service, with the pilot's behaviour. `share`: another target than the pilot's."""
-    top_up = arm.endswith("_topup")             # the plan of `elastic`: half of 80% of the expected users
+    top_up = arm.endswith("_topup")             # with the pods `seeded` launches with
     plan, arm = arm.endswith(("_plan", "_topup")), arm.removesuffix("_plan").removesuffix("_topup")
     share = share or {"hpa_cpu": HPA_CPU, "hpa_rate": HPA_RATE}[arm]
     behaviour = {"scaleUp": {"stabilizationWindowSeconds": 0, "policies": [{"type": "Pods", "value": 12, "periodSeconds": 5}]},
@@ -206,7 +206,8 @@ def scalers(arm, costs, share=None):
         least = 1
         if plan:            # the smallest number of pods our launch plan gives an idle service, and nothing else of our method
             priced = RouteCosts(c["cpu_seconds"], c["pod_cores"], c["startup_seconds"])
-            least = min(MAX_PODS, math.ceil(LaunchPlan(peak_rates(), share=0.4 if top_up else 0.6, rise=0.0016 if top_up else 0.005).pods({}, c["startup_seconds"] + 5, priced, MAX_PODS) - 1e-9))
+            ours = DayZeroPolicy.seeded(priced, peak_rates()).plan if top_up else LaunchPlan(peak_rates(), share=0.6)
+            least = min(MAX_PODS, math.ceil(ours.pods({}, c["startup_seconds"] + 5, priced, MAX_PODS) - 1e-9))
         meta, ref = {"name": s, "namespace": "shop"}, {"apiVersion": "apps/v1", "kind": "Deployment", "name": s}
         if arm == "hpa_cpu":
             # An amount, not a percentage: percentages are of the CPU a pod requests, which is set low here (see deploy).
@@ -319,7 +320,7 @@ def one_run(out, arm, pattern, setting=None):
     out.mkdir(parents=True)
     out.chmod(0o777)
     costs = json.loads(COSTS.read_text())
-    if arm == "elastic" or arm.endswith("_topup"):
+    if arm in ("elastic", "seeded") or arm.endswith("_topup"):
         # A pod of this shop is one Python process, which can't use more than one whole processor.
         costs = {s: {**c, "top_up": min(2.0, 1 / c["pod_cores"])} for s, c in costs.items()}
     (out / "costs.json").write_text(json.dumps(costs))

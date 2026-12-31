@@ -1,0 +1,132 @@
+# What is new in our method, and what isn't
+
+On 31 December the owner made novelty the main goal: remove what weakens it, and still fix the weak spots (sudden rushes, pods that start slowly, more users than planned, CPU).
+This page says what was removed, what replaced it, what published work already does, and what we may claim. **Everything measured here is simulation. Nothing on this page has run on a cluster.**
+
+## What was wrong
+The method before this one ([METHOD_SEARCH.md](METHOD_SEARCH.md), `DayZeroPolicy.elastic`) passed its simulated test because running pods got more CPU during a rush. That idea is published (Themis, Autothrottle), and ordinary
+Kubernetes with our launch plan and that top-up did about as well as our autoscaler. So the gain wasn't ours. The first step was to take the CPU top-up out and
+get the gain back from our own parts. It then came back as a borrowed helper that Kubernetes gets too (see the second test).
+
+## The method now: one forecast, seeded before launch (`DayZeroPolicy.seeded`)
+Instead of a launch plan, a forecast and spare pods beside each other, there is one forecast of what users will ask for when a pod asked for now is ready.
+
+| | Known before launch | Corrected by live traffic |
+| --- | --- | --- |
+| How many users | the number expected | if more come, 10% above what is there |
+| What they ask for (request weights) | the usual share of each kind of request | each kind's own count, weighted n / (n + 20), so frequent kinds are believed at once and rare ones slowly |
+| What that costs | CPU per request, measured in the sandbox | `CostLearner` on the cluster (not in this simulation) |
+| How the crowd moves while a pod starts | start-up time; the crowd usually ends up 8% of the busiest moment above the forecast in 20 s, growing with the square root of the time | the forecast's own misses over the last two minutes |
+
+The forecast is: the crowd now, plus a trend that fades with 4 s, plus 3.5 times its average miss, never above the number of users expected. Before anyone arrives that alone gives the number of pods to launch with. It then
+changes with every reading. Pods count as full at 100% and are kept for 30 s. No number belongs to one application.
+
+### What was tried on the way (development traffic, not a test)
+- **Why the old forecast hardly helped.** It drew a line through recent traffic. In this traffic a rising crowd is followed by a *smaller* further rise than a falling one (correlation -0.13 to -0.17). What a line misses matters more
+  than the line, so the forecast now learns its own misses.
+- **A "bounce back" forecast** (the crowd returns to its recent high) was worse at the same CPU: keeping pods for 30 s already covers short dips. Ruled out.
+- **Forgetting expected users who don't come** saves CPU, and costs too much service when a rush does come later. Ruled out.
+- **A separate share of pods kept ready** made no difference once the forecast had its room. Removed.
+- About 90 settings were tried on `fine.json` and `fresh.json`. The one chosen passes on each third of the made-up applications; so do its neighbours.
+
+## First test, without the top-up: fixed before it ran
+Run once, `python3 simulation/simulate.py next`, on windows of the Azure trace that overlap none used before ([next.json](../simulation/next.json), made by `fine_patterns.py`): 12 of four busy apps and 35 of fifteen other apps.
+They are quieter (from 1,000 and 400 calls, averaged over 15 s), because few busy windows are left, and some of these apps gave windows to earlier sets. Each window gets new made-up applications (9 and 3; seeds 101 and 102). Pods start in 5, 15 and 40 s.
+
+- **It passes** if on all six sets it has at least 30% and at least 10 s less late time than `on_rate` at 75%, with at most 10% more CPU. Same rule as always.
+- **The gain is ours** if `on_rate`, given the number of pods our method launches with as its minimum, is late at least 10% longer at the same CPU, on average over the sets that can be compared.
+- **The forecast is worth having** if a constant spare room (the same method, no forecast, any constant) is late at least 10% longer at the same CPU, on average.
+- **The request weights are worth having** by the same measure. On development traffic they were not (5%), so the expectation is that they fail this and matter only where rare requests are heavy.
+- Reported without a rule: the forecast without its trend, the forecast without the values from before launch, 50% and 30% too few users expected, 30% too many, and every kind of request expected equally often.
+  On development traffic, 30% too few users expected missed the rule.
+
+### What came out: it fails
+Commit `8379df8`, raw numbers in [next-test.json](../simulation/next-test.json).
+
+| Traffic, pods start in | Late (s), ours against `on_rate` | CPU | Rule |
+| --- | --- | --- | --- |
+| Busy apps, 5 s | 66 against 94 (-29%) | -3.1% | **misses 30%** |
+| Busy apps, 15 s | 103 against 131 (-21%) | -2.3% | **misses 30%** |
+| Busy apps, 40 s | 186 against 228 (-19%) | -0.9% | **misses 30%** |
+| Other apps, 5 s | 57 against 129 (-56%) | +0.8% | passes |
+| Other apps, 15 s | 94 against 191 (-51%) | +4.2% | passes |
+| Other apps, 40 s | 161 against 297 (-46%) | +7.3% | passes |
+
+- **The gain is ours:** `on_rate` with our launch pods is late 69% longer at the same CPU (five sets). **The forecast is worth having:** 19% longer with a constant room. **The request weights are not** by this measure: 5%.
+- With 30% too few users expected it misses the rule on five of six sets, and on the busy apps it is 7-15% worse than `on_rate`.
+- **Why:** these busy apps stay near the number of users planned for (above 90% of it for a fifth of the time, against a seventh before). There the forecast is cut off and our pods run full, while a 75% target always keeps a
+  third to spare. Lifting the limit, a lower fill target and room for chance were each tried on all traffic used so far. Each fixes the busy apps only by going over the CPU limit elsewhere.
+
+So our own parts alone don't meet the rule everywhere.
+
+## Second test, with the top-up as a borrowed helper: fixed before it ran
+A top-up takes nothing from the novelty if it is credited and if our gain stays when the competitor has it too. That is now part of the rule. `DayZeroPolicy.seeded` as above, with these changes, chosen on all traffic used so far:
+running pods can get up to twice their CPU in place (`TopUp`, unchanged), so the forecast keeps 2.2 times its average miss instead of 3.5, and pods are kept for 20 s instead of 30. The number of pods to launch with is also the fewest
+ever kept, because a top-up multiplies only pods that are there.
+
+Run once, `python3 simulation/simulate.py final`, on windows that overlap none of the earlier ones ([final.json](../simulation/final.json)): 14 of two busy apps and 54 of eleven other apps, from 1,000 and 300 calls. **They are other times
+of apps seen before, because the trace has few others left.** Each window gets new made-up applications (3 and 2; seeds 111 and 112). In a third of the services a pod can't use more CPU.
+
+- **It passes** by the same rule: on all six sets at least 30% and 10 s less late time than `on_rate` at 75%, at most 10% more CPU.
+- **The gain is ours** if `on_rate` **with our launch pods and our top-up** is late at least 10% longer at the same CPU, on average over the sets that can be compared.
+- **The forecast** (against a constant room) and **the request weights** are each worth having by the same measure.
+- **More users than planned is solved** if it also meets the rule with 30% too few users expected. Half the users and 30% too many are reported. So are the method before this one and the method without the top-up.
+
+### What came out: it passes, and two extra questions don't
+![Late time and CPU in the second simulated test](../simulation/final-test.png)
+
+Commit `c18b79a`, raw numbers in [final-test.json](../simulation/final-test.json).
+
+| Traffic, pods start in | Late (s), ours against `on_rate` | CPU | Rule | 30% too few users expected | Kubernetes with our launch pods and top-up, at our CPU |
+| --- | --- | --- | --- | --- | --- |
+| Busy apps, 5 s | 40 against 89 (-55%) | -9.7% | passes | -41%, passes | late 169% longer than ours |
+| Busy apps, 15 s | 69 against 130 (-47%) | -7.3% | passes | -34%, passes | 79% longer |
+| Busy apps, 40 s | 104 against 220 (-53%) | -3.2% | passes | -33%, passes | 37% longer |
+| Other apps, 5 s | 57 against 151 (-62%) | -1.7% | passes | -52%, passes | 99% longer |
+| Other apps, 15 s | 84 against 219 (-62%) | +2.9% | passes | -50%, passes | 41% longer |
+| Other apps, 40 s | 111 against 337 (-67%) | +7.4% | passes | -53%, passes | 12% longer |
+
+- **It passes on all six sets, and the gain is ours:** Kubernetes with our launch pods and the same top-up is late 73% longer on average (12% to 169%).
+- **More users than planned is solved here.** With half the users expected it passes on five of six sets (29% less on the other).
+- **30% too many users expected** costs CPU: up to +10.3% and +18.5% on two sets, over the limit. An estimate that is too high is the weak spot that remains.
+- **The learned forecast is not shown to be worth having** by our measure. A constant spare room, chosen as well as ours, is late only 5% longer (10% was asked; it was 19% without the top-up). So most of the gain comes from *what the forecast is
+  seeded with*: room worked out from expected users, request costs and start-up time. The learning mainly saves choosing the constant.
+- **The request weights** come close: 9% on average, but only three sets can be compared. On the other three they save so much CPU that no setting without them gets as low. On the shop's logged traffic they save about 6% CPU.
+- **The method before** this one also passes. Without the top-up ours misses the rule on the busy apps again (-11 to -26%).
+
+On the shop's logged traffic (seen before, so not a test) ours is late 0 and 1 s, Kubernetes with our launch pods and top-up at 85% 0 and 3 s, and `on_rate` at 85% 55 and 83 s. Ours uses 2% less CPU than the second and 3% more than the third. So **on the shop
+the first two may look the same**; the difference should show on applications with bigger or slower services.
+
+## Compared with published work
+| Part of the method | Already published | What we found open |
+| --- | --- | --- |
+| CPU cost of each kind of request, measured before release | [Ursa](https://arxiv.org/abs/2401.02920) profiles services and request classes before managing them. Sandbox profiling is common | using it for a service's first minutes, with no earlier traffic |
+| Pods to launch with, from expected users | capacity planning; every cloud's advice on pre-warming | nothing new alone |
+| Spare room learned from the forecast's own misses | [BACC](https://arxiv.org/abs/2606.20575) scales the forecast by its recent errors, and has no margin until its first forecasts can be checked. [A study for language models](https://arxiv.org/abs/2609.20874) adds 1.5 standard deviations of recent errors | having the margin **before the first request**, from expected users, request costs and start-up time |
+| Trend that fades; start-up time as the horizon | standard; [ADAPT](https://arxiv.org/abs/2605.15788) learns the start-up time itself, its forecasters are trained on earlier traffic | nothing |
+| Request weights n / (n + 20) | shrinking small samples towards an expected value is old statistics | its use for rare, heavy requests in an autoscaler, starting from the mix expected at launch |
+| Correcting expected users from the first arrivals | [call centres](https://arxiv.org/abs/0807.4071) do it within a day | its use here |
+| CPU top-up in place | [Themis](https://arxiv.org/abs/2407.14843), [Autothrottle](https://arxiv.org/abs/2212.12180), Kubernetes 1.35 | **nothing. Borrowed, and always credited** |
+| All of it for a service without history | not found | **the combination** |
+
+This was a targeted search, not a systematic review. Read in part or as answers about the full text: BACC, ADAPT, the language-model study. **Not read**, and to be checked before a paper is sent: "Launch-Aware Predictive Autoscaling: Provisioning Ahead of Scheduled Load Spikes"
+([ResearchGate](https://www.researchgate.net/publication/414824592_Launch-Aware_Predictive_Autoscaling_Provisioning_Ahead_of_Scheduled_Load_Spikes_with_Non-Stationary_Extreme_Value_Regression)), which by its title is the closest risk;
+[Panorama](https://arxiv.org/abs/2612.13727) (abstract only); US patent 11663505.
+
+## What we may claim
+**If cluster runs agree:** "For a service with no traffic history, an autoscaler can be seeded before launch with expected users, per-request CPU costs, the expected mix of requests and the start-up time, and corrected by live traffic. It leaves less late
+work than request-rate scaling at similar CPU, even when that is given the same launch pods and the same in-place CPU." We found no published work that does this.
+
+**Not:** that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; or anything as a result before the cluster has shown it.
+
+## Which comparisons are fair
+- **Competitors**, which people can use today: Kubernetes by request rate, Kubernetes by CPU, Prophet. The success rule is judged against the best of them.
+- **What belongs to us:** Kubernetes with our launch pods and our top-up. Nobody ships it, so it is no competitor. It is always reported, because it shows whether our autoscaler is needed at all.
+- **Which part does what:** our method with a constant room, without request weights, without the top-up.
+
+## Next: practice runs on the shop
+These replace the runs in [METHOD_SEARCH.md](METHOD_SEARCH.md). Twelve runs, about 2 hours 40 minutes, when the owner says so (`python3 tune.py run --plan`, from `shop/study`). Trials, never results. Patterns 6 and 7, each twice:
+`seeded` (2.2 times its average miss), `hpa_rate_topup` (85%, with our launch pods and our top-up) and `hpa_rate` (85%).
+
+**Fixed before the runs.** The method is worth judging if its mean poor service is at least 30% and 10 s below both `hpa_rate` of that night and `prophet` (28 s in the earlier trials), with at most 10% more CPU than either. How it compares with `hpa_rate_topup` is reported
+either way. A run is invalid if more than one in ten changes of CPU fails. The judged runs need new traffic patterns.

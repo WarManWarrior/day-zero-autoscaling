@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
-from day_zero import CostLearner, Crowd, DayZeroPolicy, FullPods, LaunchPlan, TopUp, ReplicaLimits, RouteCosts, megabytes, parse_answered
+from day_zero import CostLearner, Crowd, DayZeroPolicy, FullPods, LaunchPlan, Misses, TopUp, ReplicaLimits, RouteCosts, megabytes, parse_answered
 
 COSTS = RouteCosts({"a": 0.01, "b": 0.05}, pod_cores=0.5, startup_seconds=10)
 
@@ -195,3 +195,31 @@ def test_a_clump_of_rare_requests_gets_cpu_but_no_pod():
     policy.decide(0, {"common": 200, "rare": 0.2}, 1)
     clump = {"common": 200.0, "rare": 0.6}
     assert policy.decide(5, clump, 1)["pods"] == 1 and policy.cpu_now(5, clump, {"rare": 1}, 1) == 2
+
+
+def test_before_any_traffic_the_room_comes_from_the_start_up_time():
+    pods = {}
+    for boot in (15, 75):
+        policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, boot), {"a": 100}, top_up=False)      # ten pods at the busiest moment
+        pods[boot] = policy.decide(0, {"a": 0}, 1)["pods"]
+    assert pods == {15: 3, 75: 6}               # 3.5 x 8% of ten pods, and twice as much for a start-up four times as long
+    assert policy.top_up is None and policy.relief is None
+
+
+def test_the_room_is_learned_from_the_forecasts_own_misses():
+    def room(crowds):
+        misses = Misses()
+        return [misses.room(5.0 * i, 5.0, c, c, 100.0, 20.0) for i, c in enumerate(crowds)]
+
+    calm, wild = room([50] * 60), room([20, 20, 20, 20, 90, 90, 90, 90] * 8)
+    assert calm[0] == pytest.approx(0.28) and calm[-1] < 0.05
+    assert wild[-1] > 0.6
+    assert room([0] * 60)[-1] == pytest.approx(0.28)            # nobody came yet: nothing learned
+
+
+def test_with_the_top_up_never_fewer_pods_than_at_launch():
+    policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 15, top_up=2.0), {"a": 100})
+    pods = [policy.decide(5.0 * i, {"a": 10}, 3)["pods"] for i in range(60)]
+    assert pods[0] == pods[-1] == 3 and policy.top_up is not None
+    plain = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 15), {"a": 100}, top_up=False)
+    assert [plain.decide(5.0 * i, {"a": 10}, 3)["pods"] for i in range(60)][-1] < 3

@@ -25,8 +25,8 @@ PATTERNS = [6, 7]                                       # the first two apps' pa
 GRID = {"steady": [0.75, 0.85, 0.95], "steady_reactive": [0.75, 0.85, 0.95], "hpa_rate": [0.65, 0.75, 0.85], "hpa_cpu": [0.60, 0.70, 0.80],
         "prophet": [0.60, 0.70, 0.80]}
 ADDED = {"relief": GRID["steady"], "relief_reactive": GRID["steady"]}         # changed after the first six trials: `run --added`, docs/TRIALS.md
-PLAN = {"elastic": [0.50], "hpa_rate_topup": [0.85], "hpa_rate": [0.85]}      # twice each: `run --plan`, docs/METHOD_SEARCH.md. For `elastic`, the
-PLAN_ROUNDS = [HERE / f"trials/elastic-{n}" for n in (1, 2)]     # setting is the share of the busiest moment that is always kept ready
+PLAN = {"seeded": [2.2], "hpa_rate_topup": [0.85], "hpa_rate": [0.85]}       # twice each: `run --plan`, docs/NOVELTY.md. For `seeded`, the setting
+PLAN_ROUNDS = [HERE / f"trials/seeded-{n}" for n in (1, 2)]     # is how many times its average miss the forecast keeps free
 REFERENCE = ("ours", 0.75)                              # the method before the CPU fix, exactly as judged. Shown, never tuned
 MAX_CPU, TIE = 1.35, 5                                  # the pilot's tuning rule (campaign.choose)
 RUN_SECONDS = 15 * 60                                   # a run takes about 13 minutes
