@@ -11,9 +11,10 @@ from `pilot/controllers/day_zero.py`; the cluster, the ordinary autoscaler and m
 | `simulate.py plan` | The launch plan with frequency weights and look-ahead: rule and outcome in [LAUNCH_PLAN.md](../docs/LAUNCH_PLAN.md). `plot_plan.py` draws it |
 | `simulate.py last` | The method with more CPU for running pods: rule and outcome in [METHOD_SEARCH.md](../docs/METHOD_SEARCH.md). `plot_last.py` draws it |
 | `simulate.py next`, `simulate.py final` | The forecast seeded before launch, without and with the CPU top-up: rules and outcomes in [NOVELTY.md](../docs/NOVELTY.md). `plot_last.py final` draws the second |
+| `simulate.py slowdown` | The same with less work per pod, 80% of the expected users and users who wait: rule and outcome in [SLOWDOWN.md](../docs/SLOWDOWN.md). `plot_slowdown.py` draws it |
 | `simulate.py learning` | Not simulated: cost learning tested on CPU readings from the pilot's 25 real first launches |
 
-**What it leaves out.** Services don't slow each other down or wait for each other, costs are known exactly, every pod takes the same time to
+**What it leaves out.** Services don't wait for each other, and only `slowdown` has pods that slow each other down and users who wait for replies. Costs are known exactly, every pod takes the same time to
 start, and callers don't come back after giving up. "Late" is the time work waits longer than a limit; it isn't the shop study's "poor
 service". `on_rate` is an ideal version of the HPA on request rate: it knows what the average request costs at every moment.
 

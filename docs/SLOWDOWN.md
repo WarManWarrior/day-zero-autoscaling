@@ -61,3 +61,29 @@ made-up applications (seeds 121 and 122). Users wait 3 s between requests. Pods 
 - Reported without a rule: slowdown measured half as large and half as large again, no request weights, no alarm, planning for everyone expected, top-up at half its worth.
 
 **Expected, from development traffic:** a pass on most sets, with misses most likely for pods that start in 40 s and in the world where the whole machine slows down. The last question is open: on one development set Kubernetes with everything of ours was level with us or better.
+
+## What came out
+![Late time in the third simulated test](../simulation/slowdown-test.png)
+
+Commit `45a34b8`, run once, raw numbers in [slowdown-test.json](../simulation/slowdown-test.json). Between writing the rule and running the test, one detail was changed on old traffic: the single figure for work per pod now belongs to the busiest moment the method plans for, not to all expected users.
+
+| Question | Answer | Numbers |
+| --- | --- | --- |
+| Does the method pass? | **Yes, in all three worlds, 18 of 18 cases** | 39-67% less late time than Kubernetes by request rate, CPU from -6.3% to +7.6% |
+| Is counting on less work per pod worth having? | **Yes** | With one-pod costs it passes 12 of 18. All six misses are in the world where the whole machine slows down |
+| Is a wrong number of expected users solved? | **No, not fully** | 30% too many: 16 of 18, with CPU +12.0% and +13.0% in the misses. 30% too few: 14 of 18, late time 10-29% lower instead of 30% |
+| Is preparing before launch worth having? | **Yes** | Kubernetes with the top-up but without our launch pods is late 98%, 66% and 31% longer at our CPU |
+| Does our autoscaler add something beyond the preparation? | **Only where the machine doesn't slow down as a whole** | Kubernetes with our launch pods and top-up is late 86%, 51% and 6% longer. The last is below the 10% asked |
+
+The three numbers in a row are for: no slowdown, slowdown by a service's own pods, slowdown of the whole machine.
+
+**What to take from it**
+- **Slow-starting pods are where we are weakest.** When pods take 40 s to start, Kubernetes with our launch pods and top-up beats us in five of six cases, by 5% to 36%. It was given the larger launch count of the earlier method, which plans for everyone expected. Five of the six misses with
+  a wrong number of users are also at 40 s.
+- **Planning for 80% is a trade, not a gain.** Planning for everyone cuts late time by another 4-15% on average for 1-3% more CPU, but goes over the CPU limit in two of 18 cases. We keep 80%, because it was fixed before the test and meets the rule everywhere when the estimate is right.
+- **The slowdown has to be measured well.** If the whole machine slows down and the measurement finds only half of it, the method passes one of six cases. If it finds half too much, three of six. So the laptop session starts with this measurement.
+- **The request weights** save about 2% CPU and don't change late time (under 1%). They stay because the owner wants them and they cost nothing, but the paper can't claim they make the difference.
+- **The alarm for full pods** made no difference here. It stays as protection against costs that are wrong, which this simulation mostly doesn't have.
+- With a top-up worth half as much, the method passes 17 of 18.
+
+Nothing was tuned after this test, and these windows can't be used again.

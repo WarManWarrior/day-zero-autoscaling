@@ -4,7 +4,7 @@ Experiments and paper on proactive autoscaling for services that have no usage h
 [ProSmart HPA](https://doi.org/10.1016/j.jss.2025.112390) and using
 [CloudForge](https://github.com/WarManWarrior/CloudForge) as the system under study.
 
-**Status (29 December 2026):** the 50-run pilot is finished and **failed its success rule**, which was fixed before any run. At first
+**Status (31 December 2026):** the 50-run pilot is finished and **failed its success rule**, which was fixed before any run. At first
 launch our method was short of capacity for 9.8 s of 600, against 49.8 s for the best competitor, with 2% more CPU. After a costlier
 release it was short for 423 s, against 41.6 s. A second round to fix that is ready but not yet run. See the [results](docs/RESULTS.md).
 
@@ -15,8 +15,8 @@ but service got worse. After a correction, our method without its forecast was l
 Trials choose settings and are never results. See the [trials](pilot/results/shop-tuning-trials/README.md), [the first changes](docs/CPU_FIX.md) and [the second application](docs/SECOND_APP.md).
 
 **Newest version (31 December):** one forecast that is set up before launch from expected users, what each request costs and how long a pod takes to start, and is then corrected by live traffic. Running pods can also get more CPU during a rush, a borrowed idea.
-Only simulated so far. Without the borrowed part it failed on unseen traffic; with it, it passed in all six cases (47-67% less late work than Kubernetes by request rate, at most 7% more CPU), and Kubernetes given the same launch pods and extra CPU was late
-73% longer. [What is new and what we may claim](docs/NOVELTY.md). Practice runs on the shop come next.
+Only simulated so far. Without the borrowed part it failed on unseen traffic; with it, it passed. A tougher simulated test followed, with users who wait for slow pages and pods that slow each other down: 39-67% less late work than Kubernetes by request rate in all 18 cases, with at most 8% more CPU.
+Most of the gain comes from the preparation before launch: Kubernetes given the same preparation is sometimes level or better. [The test and its limits](docs/SLOWDOWN.md), [what is new](docs/NOVELTY.md), [literature search](docs/LITERATURE_SEARCH.md). A measurement and practice runs on the shop [come next](docs/PRACTICE_RUNS.md).
 
 ![Time short of capacity and CPU used, every pilot run](pilot/results/graphs/summary.png)
 

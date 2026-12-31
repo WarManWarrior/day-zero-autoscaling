@@ -1,6 +1,6 @@
 # Handover
 
-What someone needs to take this project over. Last updated 30 December 2026 (India time).
+What someone needs to take this project over. Last updated 31 December 2026 (India time).
 
 ## In short
 Autoscalers that forecast need a service's history. A new service has none, and a release that makes requests costlier
@@ -24,8 +24,9 @@ but service got worse. After a correction, our method without its forecast was l
 
 The newest version is `DayZeroPolicy.seeded` ([`NOVELTY.md`](NOVELTY.md)), after the owner made novelty the main goal. One forecast is seeded before launch (expected users, their mix of requests, request costs, start-up time) and corrected by live
 traffic (more users, the real mix, its own misses). The CPU top-up of `elastic` ([`METHOD_SEARCH.md`](METHOD_SEARCH.md), needs Kubernetes 1.35) stays as a borrowed, credited helper; `top_up=False` switches it off. Only simulated: without the
-top-up it failed its test, with it it passed on all six sets and stayed well ahead of Kubernetes given the same launch pods and top-up. The learned part of the forecast isn't shown to matter much. `shop/study/tune.py run --plan` starts its
-practice runs, which wait for the owner's go-ahead. Older versions (`planned`, `elastic`) stay in the code, unused.
+top-up it failed its test, with it it passed on all six sets. A [third test](SLOWDOWN.md) with users who wait and pods that slow each other down passed in all 18 cases, but showed three limits: a wrong number of expected users still breaks the
+rule when pods start slowly; Kubernetes given our launch pods and top-up is level or better when the whole machine slows down or pods take 40 s to start; and the request weights save only about 2% CPU. So the contribution is the preparation before launch.
+[`PRACTICE_RUNS.md`](PRACTICE_RUNS.md) has the next laptop session (`shop/study/capacity.py`, then `tune.py run --plan`), which waits for the owner's go-ahead. [`LITERATURE_SEARCH.md`](LITERATURE_SEARCH.md) has the systematic search. Older versions (`planned`, `elastic`) stay in the code, unused.
 
 ## Where things are
 | Path | Contents |
@@ -43,6 +44,9 @@ practice runs, which wait for the owner's go-ahead. Older versions (`planned`, `
 | `pilot/results/` | Every run in order with a page each, and the graphs. Rebuilt by `summarise.py` and `plot.py` |
 | `docs/TRIALS.md`, `shop/study/tune.py` | Trial runs from 30 December that choose settings on the shop: plan, rule and program |
 | `docs/CPU_FIX.md`, `simulation/` | The changes of 30 December and the simulation that chose their settings. Not evidence |
+| `docs/NOVELTY.md`, `docs/LITERATURE_SEARCH.md` | What is new, what may be claimed, and the search behind it |
+| `docs/SLOWDOWN.md` | The newest version of the method: what was questioned, what changed, its simulated test |
+| `docs/PRACTICE_RUNS.md`, `shop/study/capacity.py` | The next laptop session: plan, pass mark and the measuring program |
 | `docs/SECOND_APP.md`, `second-app/` | The second application, Train Ticket: why, whether it fits, and a script to try it |
 | `prior/` | Earlier simulations. Not evidence |
 | `CLAUDE.md` | The research rules |
