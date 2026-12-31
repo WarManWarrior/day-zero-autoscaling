@@ -133,6 +133,9 @@ of the forecast. The pilot tuned them to different targets (0.75 and 0.65), so i
   outside the set of 20 journal papers, but the paper must cite it.
 - ***Launch-Aware Predictive Autoscaling*** (Liberte Journal 13(12), 2025) also prepares pods before a known launch, so that isn't new. It learns from past peaks and says itself that a service with few of them gives too little
   signal. It reports no measurements. Cite it ([comparison](NOVELTY.md#the-closest-by-title-launch-aware-predictive-autoscaling)).
+- ***Panorama*** (ASE 2026, arXiv 2612.13727), read in full: it needs hours of traffic to train and doesn't discuss a first launch, so the claim stands ([comparison](NOVELTY.md#checked-and-further-away-panorama)).
+- US patent 11,663,505 B2, *Estimating performance and required resources from shift-left analysis* (IBM, 2023): **read in full**. Predicts CPU per API call before release and weights services by call
+  frequency, so neither is new on its own. No expected users, traffic forecast or live autoscaling ([comparison](NOVELTY.md#the-closest-on-measuring-before-release-an-ibm-patent)). Cite it.
 - Neither the base paper nor any of the 20 journal papers was found to test this combination at first launch and after a
   costlier release. That came from a targeted search, not a systematic review.
 - CEMA, Cdascaler, μOpt and Osman et al. were read only as abstracts. So was DeepScaling's journal version, whose details

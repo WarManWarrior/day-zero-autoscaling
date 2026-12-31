@@ -323,6 +323,9 @@ Found by a few searches, not a systematic review. Check every entry before citin
 - ADAPT, arXiv 2605.15788: cold-start estimation with predictive control
 - *Launch-Aware Predictive Autoscaling* (Liberte Journal 13(12), 2025): **read in full**. Prepares pods before launches on a calendar, but learns from past peaks and reports no
   measurements. It narrows the claim to services without history ([comparison](NOVELTY.md#the-closest-by-title-launch-aware-predictive-autoscaling)). Cite it.
+- *Panorama*, arXiv 2612.13727 (ASE 2026): **read in full**. Needs hours of traffic to train and doesn't discuss a first launch, so the claim stands ([comparison](NOVELTY.md#checked-and-further-away-panorama)). Cite it.
+- US patent 11,663,505 B2, *Estimating performance and required resources from shift-left analysis* (IBM, 2023): **read in full**. Predicts CPU per API call before release and weights services by call
+  frequency, so neither is new on its own. No expected users, traffic forecast or live autoscaling ([comparison](NOVELTY.md#the-closest-on-measuring-before-release-an-ibm-patent)). Cite it.
 - Slant, arXiv 2610.38778: costs per request class
 - *Measure Once, Model Everywhere*, arXiv 2607.01246
 - AWARE, USENIX ATC 2023
