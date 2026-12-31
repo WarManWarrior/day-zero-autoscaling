@@ -9,23 +9,29 @@ import statistics as st
 from pathlib import Path
 
 import tune
-from tune import GRID, MAX_CPU, PATTERNS, REFERENCE, study
+from tune import ADDED, GRID, MAX_CPU, PATTERNS, REFERENCE, study
 
 import plot  # the pilot's colours and style  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 OUT, TICKETS = study.KIT / "results/shop-tuning-trials", study.KIT / "results/train-ticket-check"
-NAMES = {"steady": "Ours", "steady_reactive": "Ours, no forecast", "hpa_rate": "Kubernetes, request rate", "hpa_cpu": "Kubernetes, CPU",
-         "prophet": "Prophet", "relief": "Ours + relief", "relief_reactive": "Ours + relief, no forecast", "ours": "Ours before the CPU fix"}
+NAMES = {"steady": "Ours, CPU fix", "steady_reactive": "Ours, CPU fix,\nno forecast", "hpa_rate": "Kubernetes, request rate", "hpa_cpu": "Kubernetes, CPU",
+         "prophet": "Prophet", "relief": "Ours, CPU fix + relief", "relief_reactive": "Ours, CPU fix + relief,\nno forecast", "ours": "Ours before the CPU fix"}
 SHOP = "Application: e-commerce shop (12 services), up to 600 users, Azure traffic patterns 6 and 7, first launch.  TRIAL RUNS, NOT RESULTS"
 POOR, CPU = f"Seconds of poor service, of {study.WINDOW}", "CPU set aside (core-seconds)"
 MARKS = "o", "D"
 
 
+def tried(found):
+    """The first plan's autoscalers, and the added ones once they have runs."""
+    return [a for a in ADDED if any(k[0] == a for k in found)] + list(GRID)
+
+
 def settings(found, ideal):
     """Every setting of every autoscaler: time against CPU."""
-    fig, axes = plt.subplots(1, len(GRID), figsize=(14, 3.9), sharex=True, sharey=True, layout="constrained")
-    for ax, arm in zip(axes, GRID):
+    arms = tried(found)
+    fig, axes = plt.subplots(1, len(arms), figsize=(2.8 * len(arms), 3.9), sharex=True, sharey=True, layout="constrained")
+    for ax, arm in zip(axes, arms):
         chosen = tune.choose(found, arm)
         mean = sorted((v, st.mean(r[1] for r in by.values()), st.mean(r[0] for r in by.values()))
                       for (a, v), by in found.items() if a == arm and set(by) == set(PATTERNS))
@@ -48,13 +54,13 @@ def settings(found, ideal):
 
 def compared(found):
     """Our method before the fix, after it, and every competitor at its chosen setting."""
-    rows = [("ours", REFERENCE[1])] + [(a, v) for a in GRID if (v := tune.choose(found, a))]
+    rows = [("ours", REFERENCE[1])] + [(a, v) for a in tried(found) if (v := tune.choose(found, a))]
     rows = [r for r in rows if set(found.get(r, {})) == set(PATTERNS)]
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), sharey=True, layout="constrained")
     for i, label in enumerate((POOR, CPU + ", all services")):
         ax, top = axes[i], max(r[i] for k in rows for r in found[k].values()) or 1
         for y, key in enumerate(reversed(rows)):
-            mean, shade = st.mean(r[i] for r in found[key].values()), plot.BLUE if key[0].startswith(("ours", "steady")) else plot.OTHER
+            mean, shade = st.mean(r[i] for r in found[key].values()), plot.BLUE if key[0].startswith(("ours", "steady", "relief")) else plot.OTHER
             ax.plot([mean, mean], [y - 0.3, y + 0.3], color=plot.INK, linewidth=2, label="Mean" if y == 0 else None)
             for p, mark in zip(PATTERNS, MARKS):
                 ax.plot(found[key][p][i], y, mark, color=shade, markersize=8, markeredgecolor="white", label=f"Pattern {p}" if y == 0 else None)
@@ -62,14 +68,14 @@ def compared(found):
         ax.set_xlim(-0.02 * top, 1.16 * top)
         ax.set_xlabel(label)
     axes[0].set_yticks(range(len(rows)), [f"{NAMES[a]} ({v:.0%})" for a, v in reversed(rows)], color=plot.INK)
-    axes[0].legend(*axes[0].get_legend_handles_labels(), loc="center right", bbox_to_anchor=(0.9, 0.5))
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside upper right", ncols=3)
     fig.supxlabel(SHOP + "\nIn brackets: the setting used. Two runs each can't show a winner. Numbers at the right: means. Lower is better.", fontsize=8, color=plot.SOFT)
-    plot.save(fig, OUT, "compared", "Shop: our method before and after the CPU fix, and the others at their chosen settings", "")
+    plot.save(fig, OUT, "compared", "Shop: every autoscaler at its chosen setting", "")
 
 
 def forecast(found):
     """With and without the forecast, everything else the same."""
-    pairs = [(v, p) for v in GRID["steady"] for p in PATTERNS if p in found.get(("steady", v), {}) and p in found.get(("steady_reactive", v), {})]
+    pairs = [(v, p) for v in sorted(v for a, v in found if a == "steady") for p in PATTERNS if p in found.get(("steady", v), {}) and p in found.get(("steady_reactive", v), {})]
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True, layout="constrained")
     for i, label in enumerate((POOR, CPU + ", all services")):
         for y, (v, p) in enumerate(reversed(pairs)):
@@ -86,7 +92,7 @@ def forecast(found):
 
 
 def over_time(found):
-    rows = [("ours", REFERENCE[1])] + [(a, v) for a in GRID if (v := tune.choose(found, a))]
+    rows = [("ours", REFERENCE[1])] + [(a, v) for a in tried(found) if (v := tune.choose(found, a))]
     fig, axes = plt.subplots(len(rows) + 1, len(PATTERNS), figsize=(11, 1.6 * len(rows) + 2.4), sharex=True, sharey="row", squeeze=False, layout="constrained")
     most = 0
     for col, p in enumerate(PATTERNS):
@@ -102,7 +108,7 @@ def over_time(found):
                     ax.axvspan(b * study.BIN, (b + 1) * study.BIN, color=plot.SHORT, linewidth=0, label="Poor service")
             ax.step(*zip(*series), where="post", color=plot.BLUE, linewidth=2, label="Pods ready, all services")
             most = max(most, *(n for _, n in series))
-            ax.set_title(f"{NAMES[a]} ({v:.0%}): {study.BIN * sum(bad)} s poor", color=plot.INK)
+            ax.set_title(f"{NAMES[a].replace(chr(10), ' ')} ({v:.0%}): {study.BIN * sum(bad)} s poor", color=plot.INK)
             ax.set_ylabel("Pods")
         knots = json.loads((study.HERE / f"patterns/launch-{p}.json").read_text())["knots"]
         axes[0][col].plot([t for t, _ in knots], [study.USERS * r / max(x for _, x in knots) for _, r in knots], color=plot.SOFT, linewidth=1.5)
