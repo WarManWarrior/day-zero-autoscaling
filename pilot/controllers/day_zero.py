@@ -344,7 +344,7 @@ class LaunchPlan:
     """
 
     peak_rates: dict[str, float]
-    share: float = 0.6
+    share: float = 0.3
     rise: float = 0.006
 
     def pods(self, now: dict[str, float], lead: float, costs: RouteCosts, n_max: int) -> float:
@@ -353,6 +353,41 @@ class LaunchPlan:
 
         peak, current = need(self.peak_rates), need(now)
         return max(self.share * peak, min(max(peak, current), current + self.rise * lead * peak))
+
+
+@dataclass
+class Crowd:
+    """Read demand and its trend from everything users ask for, not from each kind of request alone.
+
+    A few reports in five seconds say little: two more may be chance. Hundreds of requests of all kinds say a lot. So each kind's rate is a
+    mix of its own latest count and its usual share of the crowd. A kind that comes often is believed at once, a rare one hardly:
+    the weight of its own count is n / (n + usual), where n is how many are expected in one reading. The usual shares start from
+    what was expected before launch and follow what users really do. The trend comes from the crowd too, and is expected to fade.
+    """
+
+    peak_rates: dict[str, float]
+    usual: float = 20.0
+    memory_seconds: float = 60.0
+    prior_seconds: float = 30.0     # what was expected before launch counts as much as this long at the busiest moment
+    damping_seconds: float = 10.0
+    _seen: dict[str, float] = field(default_factory=dict, init=False)
+    _last: float | None = field(default=None, init=False)
+
+    def read(self, seconds: float, rates: dict[str, float], lead: float) -> tuple[dict[str, float], float]:
+        """(rates now, how many times larger the crowd is expected to be `lead` seconds from now: 1 or more)"""
+        crowd, most = sum(rates.values()), sum(self.peak_rates.values())
+        keep, prior = math.exp(-seconds / self.memory_seconds), self.prior_seconds
+        self._seen = {r: self._seen.get(r, 0.0) * keep + v * seconds for r, v in rates.items()}
+        total = prior * most + sum(self._seen.values())
+        out = {}
+        for r, v in rates.items():
+            usual = crowd * (prior * self.peak_rates.get(r, 0.0) + self._seen[r]) / total
+            weight = usual * seconds / max(usual * seconds + self.usual, 1e-9)
+            out[r] = weight * v + (1 - weight) * usual
+        slope = (crowd - self._last) / seconds if self._last is not None else 0.0
+        self._last = crowd
+        soon = crowd + slope * self.damping_seconds * (1 - math.exp(-lead / self.damping_seconds))
+        return out, max(1.0, min(soon, max(crowd, most)) / crowd) if crowd > 0 else 1.0
 
 
 @dataclass
@@ -377,13 +412,8 @@ class DayZeroPolicy:
     forecast_expires: bool = False  # a pod only the forecast asked for goes if demand hasn't followed once it is ready
     memory_fill: float = 0.75
     plan: LaunchPlan | None = None
-    # Steadier counting of rare, heavy requests. Demand is averaged over as few readings as make chance small, at most this many seconds
-    # (0: the last reading only), and `safety` standard deviations of one reading are added.
-    average_seconds: float = 0.0
-    safety: float = 0.0
-    even: float = 0.15              # chance is small when it moves the average by less than this share of a pod
+    crowd: Crowd | None = None
     startup_seconds: float = field(init=False)
-    _readings: list[tuple[float, dict[str, float]]] = field(default_factory=list, init=False)
     _last_rates: dict[str, float] | None = field(default=None, init=False)
     _last_time: float = field(default=0.0, init=False)
     _past: list[tuple[float, dict[str, float]]] = field(default_factory=list, init=False)
@@ -400,24 +430,9 @@ class DayZeroPolicy:
 
     @classmethod
     def planned(cls, costs: RouteCosts, peak_rates: dict[str, float], **settings: object) -> DayZeroPolicy:
-        """steady() with a launch plan instead of a forecast, and steadier counting (docs/LAUNCH_PLAN.md)."""
-        return cls.steady(costs, **{"plan": LaunchPlan(peak_rates), "forecast": False, "hold_startups": 0.0, "average_seconds": 60.0,
-                                    "safety": 0.5, "fill": 0.83, **settings})
-
-    def _evened(self, seconds: float, rates: dict[str, float]) -> tuple[dict[str, float], float]:
-        """(rates averaged for as long as chance is large, cores to add for safety). A rise too large for chance counts at once."""
-        self._readings = [*self._readings, (seconds, dict(rates))][-max(1, round(self.average_seconds / self.interval_seconds)):]
-        latest, spread, _ = self._mean(self._readings[-1:])
-        for n in range(1, len(self._readings) + 1):
-            mean, noise, total = self._mean(self._readings[-n:])
-            one = noise * total / seconds           # variance of a single reading, at the average rates
-            if math.sqrt(noise) <= self.even * self.costs.pod_cores:
-                break
-        if latest - mean > self.chance * math.sqrt(max(spread, one)):
-            n = 1
-        used = self._readings[-n:]
-        total = sum(dt for dt, _ in used)
-        return {r: sum(dt * x.get(r, 0.0) for dt, x in used) / total for r in rates}, self.safety * math.sqrt(one)
+        """steady() with a launch plan, and with demand and its trend read from the whole crowd (docs/LAUNCH_PLAN.md)."""
+        return cls.steady(costs, **{"plan": LaunchPlan(peak_rates), "crowd": Crowd(peak_rates), "forecast": False, "hold_startups": 0.0,
+                                    "fill": 0.9, **settings})
 
     def observe_startup(self, seconds: float) -> None:
         g = self.startup_gamma
@@ -459,10 +474,10 @@ class DayZeroPolicy:
     def decide(
         self, now: float, rates: dict[str, float], current: int, full: bool = False, drowning: bool = False
     ) -> dict[str, float | int]:
-        spare = 0.0
-        if self.average_seconds:
+        lead, growth = self.startup_seconds + self.interval_seconds, 1.0
+        if self.crowd:
             seconds = now - self._last_time if self._last_rates is not None and now > self._last_time else self.interval_seconds
-            rates, spare = self._evened(seconds, rates)
+            rates, growth = self.crowd.read(seconds, rates, lead)
         demand = self.prices.demand(rates)
         if self._last_rates is not None and now > self._last_time:
             self._past = [*self._past, (now - self._last_time, dict(rates))][-2 * self.trend_readings:]
@@ -478,9 +493,10 @@ class DayZeroPolicy:
             covered = top * self.costs.pod_cores * self.fill / self.costs.factor(top)
             self.check.correction = min(self.check.most, max(self.check.correction, covered / demand))
         memory = self.costs.pods_for_memory(rates, self.memory_fill)
-        planned = self.plan.pods(rates, self.startup_seconds + self.interval_seconds, self.prices, self.limits.n_max) if self.plan else 0.0
-        need = self.combine(self._need(demand + spare), memory)
-        soon = need if expected == demand else self.combine(self._need(expected + spare), memory * expected / demand)
+        # Growth needs no spare room on top: it is for the seconds until new pods are ready, like the plan.
+        planned = self.plan.pods({r: v * growth for r, v in rates.items()}, lead, self.prices, self.limits.n_max) if self.plan else 0.0
+        need = self.combine(self._need(demand), memory)
+        soon = need if expected == demand else self.combine(self._need(expected), memory * expected / demand)
         more = max(min(current + 1, self.limits.n_max) if drowning else 0, min(self.limits.n_max, math.ceil(planned - 1e-9)))
         if self.forecast_expires:
             pods = max(self.limits.settle(now, need, current, more), self._ahead(now, soon, expected > demand, current))
@@ -490,7 +506,7 @@ class DayZeroPolicy:
             pods = max(pods, min(current + 1, self.limits.n_max))      # the 10% tolerance must not hide it
         decision: dict[str, float | int] = {"demand_cores": demand, "expected_cores": expected, "pods": pods}
         if self.plan:
-            decision.update(planned_pods=planned)
+            decision.update(planned_pods=planned, growth=round(growth, 3))
         if self.costs.pod_memory_mb is not None:
             decision.update(memory_pods=memory)
         if self.learner:

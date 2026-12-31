@@ -11,6 +11,7 @@ Run it from this folder, with the k3d cluster "pilot", KEDA, and the images shop
 import csv
 import fcntl
 import json
+import math
 import os
 import random
 import re
@@ -26,7 +27,7 @@ KIT = HERE.parents[1] / "pilot"
 sys.path[:0] = [str(HERE.parent), str(KIT), str(KIT / "controllers")]
 import judge  # noqa: E402  (the pilot's limits and verdict)
 import manifests  # noqa: E402
-from day_zero import cores, megabytes  # noqa: E402
+from day_zero import LaunchPlan, RouteCosts, cores, megabytes  # noqa: E402
 
 ARMS, PATTERNS, USERS = ["ours", "reactive_costs", "hpa_rate", "hpa_cpu", "prophet"], [1, 2, 3, 4, 5], 600
 MAX_PODS, WINDOW, BIN = 8, 600, 5
@@ -183,6 +184,11 @@ def correct(costs, factor):
             "cpu_per_own_request": costs["cpu_per_own_request"] * factor, "loaded_factor": round(factor, 3)}
 
 
+def peak_rates():
+    """Requests/s to expect of each kind with all users there: each does something every 3 s. What `planned` is told before launch."""
+    return {manifests.backend("storefront", p): share * USERS / 3 for p, share in path_shares().items()}
+
+
 def rate_target(costs, share=HPA_RATE):
     """Requests/s one pod may get: the pilot's 75% of what a pod carries, worked out from the measured costs."""
     return share * costs["pod_cores"] / costs["cpu_per_own_request"]
@@ -190,20 +196,25 @@ def rate_target(costs, share=HPA_RATE):
 
 def scalers(arm, costs, share=None):
     """The Kubernetes objects of the two ordinary autoscalers, one per service, with the pilot's behaviour. `share`: another target than the pilot's."""
+    plan, arm = arm.endswith("_plan"), arm.removesuffix("_plan")
     share = share or {"hpa_cpu": HPA_CPU, "hpa_rate": HPA_RATE}[arm]
     behaviour = {"scaleUp": {"stabilizationWindowSeconds": 0, "policies": [{"type": "Pods", "value": 12, "periodSeconds": 5}]},
                  "scaleDown": {"stabilizationWindowSeconds": 60, "policies": [{"type": "Percent", "value": 100, "periodSeconds": 5}]}}
     for s, c in costs.items():
+        least = 1
+        if plan:            # the smallest number of pods our launch plan gives an idle service, and nothing else of our method
+            priced = RouteCosts(c["cpu_seconds"], c["pod_cores"], c["startup_seconds"])
+            least = min(MAX_PODS, math.ceil(LaunchPlan(peak_rates()).pods({}, c["startup_seconds"] + 5, priced, MAX_PODS) - 1e-9))
         meta, ref = {"name": s, "namespace": "shop"}, {"apiVersion": "apps/v1", "kind": "Deployment", "name": s}
         if arm == "hpa_cpu":
             # An amount, not a percentage: percentages are of the CPU a pod requests, which is set low here (see deploy).
             target = {"type": "AverageValue", "averageValue": f"{round(1000 * share * c['pod_cores'])}m"}
             yield {"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler", "metadata": meta, "spec": {
-                "scaleTargetRef": ref, "minReplicas": 1, "maxReplicas": MAX_PODS, "behavior": behaviour,
+                "scaleTargetRef": ref, "minReplicas": least, "maxReplicas": MAX_PODS, "behavior": behaviour,
                 "metrics": [{"type": "Resource", "resource": {"name": "cpu", "target": target}}]}}
         else:
             yield {"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject", "metadata": meta, "spec": {
-                "scaleTargetRef": {"name": s}, "minReplicaCount": 1, "maxReplicaCount": MAX_PODS, "pollingInterval": 5,
+                "scaleTargetRef": {"name": s}, "minReplicaCount": least, "maxReplicaCount": MAX_PODS, "pollingInterval": 5,
                 "advanced": {"horizontalPodAutoscalerConfig": {"behavior": behaviour}},
                 "triggers": [{"type": "prometheus", "metricType": "AverageValue", "metadata": {
                     "serverAddress": "http://prometheus.shop.svc.cluster.local:9090", "threshold": f"{rate_target(c, share):.3f}",
@@ -240,7 +251,8 @@ def start(arm, out, costs, setting=None):
         sh("docker", "run", "-d", "--name", "pilot-scaler", "--network", NETWORK, "--cpuset-cpus", SCALER_CPUS, "-v", f"{HERE}/.kube:/kube:ro",
            "-v", f"{out}:/out", "-v", f"{HERE}:/study:ro", "-v", f"{KIT}/controllers:/code:ro", "-e", "PYTHONPATH=/code", "-e", "PYTHONDONTWRITEBYTECODE=1",
            "pilot-controllers", "python", "/study/scaler.py", arm, "--costs", "/out/costs.json", "--max-pods", str(MAX_PODS),
-           "--metrics-url", f"http://{NODE}:30404/metrics", "--namespace", "shop", "--front-door", "r_storefront_", *(["--target", str(setting)] if setting else []))
+           "--metrics-url", f"http://{NODE}:30404/metrics", "--namespace", "shop", "--front-door", "r_storefront_", *(["--target", str(setting)] if setting else []),
+           *(["--peak-rates", "/out/peak.json"] if arm == "planned" else []))
 
 
 def record(path, stop):
@@ -298,6 +310,8 @@ def one_run(out, arm, pattern, setting=None):
     out.chmod(0o777)
     costs = json.loads(COSTS.read_text())
     (out / "costs.json").write_text(json.dumps(costs))
+    if arm == "planned" or arm.endswith("_plan"):
+        (out / "peak.json").write_text(json.dumps(peak_rates()))
     judged = KIT / f"traces/launch-{pattern}.json"      # patterns 1 to 5; the others are for trials
     shutil.copy(judged if judged.exists() else HERE / f"patterns/launch-{pattern}.json", out / "pattern.json")
     sh("docker", "rm", "-f", "pilot-scaler", "pilot-k6", check=False)

@@ -25,6 +25,7 @@ PATTERNS = [6, 7]                                       # the first two apps' pa
 GRID = {"steady": [0.75, 0.85, 0.95], "steady_reactive": [0.75, 0.85, 0.95], "hpa_rate": [0.65, 0.75, 0.85], "hpa_cpu": [0.60, 0.70, 0.80],
         "prophet": [0.60, 0.70, 0.80]}
 ADDED = {"relief": GRID["steady"], "relief_reactive": GRID["steady"]}         # changed after the first six trials: `run --added`, docs/TRIALS.md
+PLAN = {"planned": GRID["steady"], "hpa_rate_plan": GRID["steady"]}        # the launch plan, for us and for a competitor: `run --plan`, docs/LAUNCH_PLAN.md
 REFERENCE = ("ours", 0.75)                              # the method before the CPU fix, exactly as judged. Shown, never tuned
 MAX_CPU, TIE = 1.35, 5                                  # the pilot's tuning rule (campaign.choose)
 RUN_SECONDS = 15 * 60                                   # a run takes about 13 minutes
@@ -41,13 +42,17 @@ def first_jobs():
     return jobs
 
 
-def added_jobs():
-    rng, jobs = random.Random(20261231), []
+def added_jobs(grid=ADDED, seed=20261231):
+    rng, jobs = random.Random(seed), []
     for p in PATTERNS:
-        block = [(a, v, p) for a, values in ADDED.items() for v in values]
+        block = [(a, v, p) for a, values in grid.items() for v in values]
         rng.shuffle(block)
         jobs += block
     return jobs
+
+
+def plan_jobs():
+    return added_jobs(PLAN, 20270101)
 
 
 def folder(job):
@@ -79,7 +84,7 @@ def scores(where=None):
 def choose(found, arm):
     """The setting the rule picks, or None while one that was planned has no valid run on some pattern."""
     tried = {v: r for (a, v), r in found.items() if a == arm and set(r) == set(PATTERNS)}
-    if not set({**GRID, **ADDED}[arm]) <= set(tried):
+    if not set({**GRID, **ADDED, **PLAN}[arm]) <= set(tried):
         return None
     mean = {v: [st.mean(x[i] for x in r.values()) for i in range(3)] for v, r in tried.items()}
     fits = [v for v in mean if mean[v][2] <= MAX_CPU]
@@ -137,10 +142,10 @@ def put_away(out, why):
     shutil.move(out, keep)
 
 
-def run(until, added=False):
+def run(until, added=None):
     TRIALS.mkdir(parents=True, exist_ok=True)
     STOP.unlink(missing_ok=True)
-    settled = (all(do(j, until) for j in added_jobs()) if added else
+    settled = (all(do(j, until) for j in added) if added else
                all(do(j, until) for j in first_jobs()) and all(do(j, until) for j in extra_jobs()))
     say("ALL TRIALS SETTLED" if settled else "STOPPED before the next run; `run` goes on from here")
     study.sh("docker", "rm", "-f", "pilot-scaler", "pilot-k6", check=False)
@@ -158,7 +163,7 @@ def report():
     for (a, v), by in sorted(found.items()):
         poor, cpu, times = (st.mean(r[i] for r in by.values()) for i in range(3))
         print(f"{a:16s} {v:7.2f} {poor:8.1f} {cpu:8.0f} {times:9.2f}   {sorted(by)}")
-    for a in [*GRID, *(x for x in ADDED if any(k[0] == x for k in found))]:
+    for a in [*GRID, *(x for x in {**ADDED, **PLAN} if any(k[0] == x for k in found))]:
         print(f"{a}: {choose(found, a) or 'not all of its runs are done'}")
 
 
@@ -167,19 +172,20 @@ def main():
     ap.add_argument("what", choices=["list", "run", "stop", "report"])
     ap.add_argument("--until", type=datetime.fromisoformat, help="with the time zone, for example 2026-12-31T07:15+05:30")
     ap.add_argument("--added", action="store_true", help="the runs added later (docs/TRIALS.md), not the first plan's")
+    ap.add_argument("--plan", action="store_true", help="the runs with the launch plan (docs/LAUNCH_PLAN.md)")
     a = ap.parse_args()
     if a.what == "run":
         if a.until and not a.until.tzinfo:
             ap.error("--until needs its time zone")
         with open("/tmp/pilot-run.lock", "w") as lock:  # shared with the pilot and shop_study.py: never two runs at once
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            raise SystemExit(0 if run(a.until.timestamp() if a.until else math.inf, a.added) else 3)     # 3: stopped, more to do
+            raise SystemExit(0 if run(a.until.timestamp() if a.until else math.inf, plan_jobs() if a.plan else added_jobs() if a.added else None) else 3)     # 3: stopped, more to do
     elif a.what == "stop":
         STOP.touch()
     elif a.what == "report":
         report()
     else:
-        for n, j in enumerate(first_jobs() + added_jobs(), 1):
+        for n, j in enumerate(first_jobs() + added_jobs() + plan_jobs(), 1):
             print(n, folder(j).name, "done" if (folder(j) / "done").exists() else "")
 
 

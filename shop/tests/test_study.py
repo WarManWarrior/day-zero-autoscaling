@@ -150,3 +150,10 @@ def test_relief_keeps_pods_and_costs_like_the_others(monkeypatch):
     p = made["policy"]
     p.decide(0, {"r_a": 10}, 1)
     assert (p.limits.hold_seconds, p.learner.low, p.relief) == (24.0, 0.5, None)
+
+
+def test_a_competitor_can_be_given_the_launch_plan():
+    costs = json.loads(study.COSTS.read_text())
+    least = lambda arm: {o["metadata"]["name"]: o["spec"].get("minReplicas", o["spec"].get("minReplicaCount")) for o in study.scalers(arm, costs)}  # noqa: E731
+    assert set(least("hpa_rate").values()) == {1}
+    assert {s for s, n in least("hpa_rate_plan").items() if n > 1} == {"storefront", "photos", "reports"} and least("hpa_cpu_plan") == least("hpa_rate_plan")

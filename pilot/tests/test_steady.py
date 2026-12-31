@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
-from day_zero import CostLearner, DayZeroPolicy, FullPods, ReplicaLimits, RouteCosts, megabytes, parse_answered
+from day_zero import CostLearner, Crowd, DayZeroPolicy, FullPods, LaunchPlan, ReplicaLimits, RouteCosts, megabytes, parse_answered
 
 COSTS = RouteCosts({"a": 0.01, "b": 0.05}, pod_cores=0.5, startup_seconds=10)
 
@@ -129,3 +129,38 @@ def test_relief_has_no_effect_until_asked_for():
     costs = RouteCosts({"r": 0.01}, pod_cores=0.5, startup_seconds=8)
     assert DayZeroPolicy.steady(costs).relief is None
     assert "drowning" not in DayZeroPolicy.steady(costs).decide(0, {"r": 20}, 1)
+
+
+def test_plan_keeps_more_pods_where_they_start_slowly_and_one_where_one_is_enough():
+    plan, busy, idle = LaunchPlan({"a": 100}), RouteCosts({"a": 0.01}, 0.2, 10), {"a": 0}             # 5 full pods at the busiest moment
+    assert plan.pods(idle, 15, busy, 12) == pytest.approx(1.5)                                        # 30% of them
+    assert plan.pods({"a": 60}, 10, busy, 12) == pytest.approx(3.0 + 0.06 * 5)
+    assert plan.pods({"a": 60}, 45, busy, 12) == pytest.approx(3.0 + 0.27 * 5)
+    assert plan.pods({"a": 90}, 45, busy, 12) == pytest.approx(5.0)                                   # never for more users than planned
+    assert plan.pods({"a": 200}, 45, busy, 12) == pytest.approx(10.0)                                 # but it follows real load
+    assert plan.pods(idle, 45, RouteCosts({"a": 0.001}, 0.2, 40), 12) < 1
+
+
+def test_planned_is_ready_before_the_first_user():
+    policy = DayZeroPolicy.planned(RouteCosts({"a": 0.01}, 0.2, 10), {"a": 100})
+    assert policy.decide(0, {"a": 0}, 1)["pods"] == 2 and policy.decide(5, {"a": 0}, 2)["pods"] == 2
+
+
+def test_a_rare_kind_is_judged_by_the_crowd_and_a_common_one_by_its_own_count():
+    crowd = Crowd({"common": 200.0, "rare": 0.2})
+    for _ in range(3):
+        rates, growth = crowd.read(5, {"common": 200, "rare": 0.2}, 15)
+    assert growth == 1 and rates["rare"] == pytest.approx(0.2)
+    rates, _ = crowd.read(5, {"common": 200, "rare": 1.0}, 15)           # five instead of one
+    assert rates["rare"] < 0.35 and rates["common"] == pytest.approx(200, rel=0.01)
+    for _ in range(24):
+        rates, _ = crowd.read(5, {"common": 200, "rare": 1.0}, 15)       # but it isn't chance if it lasts
+    assert rates["rare"] > 0.7
+
+
+def test_look_ahead_follows_the_crowd_fades_and_stops_at_what_was_expected():
+    crowd = Crowd({"a": 400.0})
+    crowd.read(5, {"a": 100}, 15)
+    assert crowd.read(5, {"a": 150}, 15)[1] == pytest.approx((150 + 10 * 10 * (1 - 0.22313)) / 150, rel=1e-3)
+    assert crowd.read(5, {"a": 390}, 15)[1] == pytest.approx(400 / 390)
+    assert crowd.read(5, {"a": 100}, 15)[1] == 1.0 and crowd.read(5, {"a": 0}, 15)[1] == 1.0

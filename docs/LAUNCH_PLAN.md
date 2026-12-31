@@ -5,21 +5,52 @@ its 50 seconds of poor service fell while only one storefront pod was ready and 
 
 **Not run on a cluster. Everything below is simulation or design.**
 
-## What changed (`DayZeroPolicy.planned`, off unless asked for)
-| Change | Worked out from | Same for every application |
+## The method now (`DayZeroPolicy.planned`, off unless asked for)
+| Part | Worked out from | Same for every application |
 | --- | --- | --- |
-| **Launch plan.** Each service always keeps enough pods for 60% of the busiest moment | expected users, what they ask for, measured request costs | 60% |
+| **Launch plan.** Each service always keeps enough pods for part of the busiest moment | expected users, what they ask for, measured request costs | 30% |
 | On top of current load, enough for the users who can arrive while a pod starts | start-up time, measured before release and updated live | load rises by 0.6% of the busiest moment each second |
-| **Steadier counting.** Demand is averaged over as few readings as make chance small, up to 60 s, plus half a standard deviation | request costs and rates | the two limits |
-| No forecast | | |
+| **Frequency weights** (the owner's idea). A kind of request that comes often is believed at once. A rare one is mostly judged by its usual share of all requests | how often each kind comes | weight = n / (n + 20), n = requests expected in 5 s |
+| **Look-ahead on the whole crowd.** The trend of all requests together, not of each service, expected to fade | last two readings, start-up time | fades with 10 s |
+| Pods are filled to 90% | | to be tuned on the cluster like every competitor's setting |
 
 A service that one pod can carry keeps one pod, so most services cost nothing extra. A service that starts slowly keeps more to spare. No service, route or start-up time is named.
 
 **What it needs to know:** the largest number of users expected, and roughly what they do. The other autoscalers aren't told this, so it must be stated with any result.
 
-## Fixed before the test (31 December 2026)
+## How the look-ahead was chosen
+The old forecast looked at each service alone, where a few heavy requests look like growth. Read from the whole crowd, the trend is much clearer. In simulation, on the traffic used for choosing,
+with the same launch plan and at 5% more CPU than the request-rate autoscaler (pods start in 5 s; the other start-up times rank them alike):
+
+| Look-ahead | Late (s), smooth patterns | Late (s), real 5 s counts |
+| --- | --- | --- |
+| Request-rate autoscaler, no plan | 62-96 | 139 |
+| None | 28 | 83 |
+| Straight line, last 2 readings | 12 | 68 |
+| Straight line, last 4 or 6 | 20-24 | 73-79 |
+| Line that fades (20 or 30 s) | 18-20 | 74-75 |
+| Quadratic, exponential | 10-11 | 70, or more than 5% extra CPU |
+| Holt's smoothing | 25-26 | 80-81 |
+| Largest rises seen so far | 20 | 75 |
+| *Perfect knowledge of the future* | | *7* |
+
+- **Smooth patterns flatter every forecast.** They are 30 s averages joined by straight lines, which any trend method can follow. The cluster runs use such patterns too, so a win there must
+  be reported with this. The real counts every 5 s ([fine.json](../simulation/fine.json)) are the ones to believe.
+- **Curves above the line** (quadratic, exponential) cut late time most, but always wanted more CPU. With pods that start in 15 or 40 s they couldn't stay within 5% extra at any setting.
+- **A line that fades** gave most of the gain within the CPU limit, so it is used. Even that is far from perfect knowledge: most sudden rushes give no warning.
+
+## Second version: fixed before its test (31 December 2026)
+Chosen on the smooth patterns already used (the first 7 new and the 15 older) and on real 5 s counts of three apps, with made-up applications (seeds 21, 22, 31, 41 and 42). About 200 combinations were
+tried. `python3 simulation/simulate.py plan` then runs once on six sets it wasn't chosen on: real 5 s counts of four other apps, and the other 10 new patterns, each with new applications (seeds 51 and
+52) and pods starting in 5, 15 and 40 s. Those 10 patterns were in the first version's test, and its failure is why the method was changed, so the real counts are the cleaner test.
+
+- **It passes** by the same rule as the first version, on all six sets: at least 30% and 10 s less late time than `on_rate` at 75%, with at most 10% more CPU.
+- **Each part is worth keeping** if, at the same CPU, the method without it is late at least 10% longer on average over the six sets: the look-ahead, and the frequency weights.
+- **More than the plan:** the same 10% against `on_rate` with our plan's smallest number of pods.
+
+## First version and its test (31 December 2026): failed
 The settings were chosen on the shop's logged traffic from patterns 6 and 7 and on 30 made-up applications (seed 1, the first 5 patterns), with pods starting in 5, 15 and 40 s. About 60
-combinations were tried. `python3 simulation/simulate.py plan` then runs once, on applications not used before (seeds 12 and 13), with the other 12 new and the 15 older traffic patterns, each
+combinations were tried. The test (`simulate.py plan` at commit `65cac3c`, saved as [plan-first.json](../simulation/plan-first.json)) then ran once, on applications not used before (seeds 12 and 13), with the other 12 new and the 15 older traffic patterns, each
 with pods starting in 5, 15 and 40 s: six sets. Those patterns, not those applications, were already used on 30 December to test the CPU fix.
 
 - **It passes** if on all six sets it has at least 30% and at least 10 s less late time than the request-rate autoscaler (`on_rate` at 75%), with at most 10% more CPU.
