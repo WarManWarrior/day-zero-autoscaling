@@ -137,3 +137,30 @@ def test_runs_beside_prophet_are_new_patterns_in_a_fixed_order():
     for p in (8, 9):
         knots = json.loads((tune.HERE / f"patterns/launch-{p}.json").read_text())["knots"]
         assert knots[-1][0] == 600 and max(r for _, r in knots) == 600
+
+
+def test_mark_of_the_practice_after_the_change():
+    def mark(ours, prophet, rate):
+        return tune.again_mark([{("seeded", 2.5): {16: ours, 17: ours}, ("prophet", 0.5): {16: prophet, 17: prophet}, ("hpa_rate", 0.85): {16: rate, 17: rate}}] * 2)
+    assert mark((5, 3300), (40, 3400), (36, 3000)) == "MARK MET"
+    assert mark((5, 3301), (40, 3400), (36, 3000)) == "MARK MISSED on CPU alone"
+    assert mark((26, 3000), (40, 3400), (36, 3000)) == "MARK MISSED"            # 10 s less, but not 30%
+    assert mark((0, 3000), (40, 3400), (14, 3000)) == "MARK MISSED"             # too easy to tell
+
+
+def test_no_means_while_a_run_is_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(tune, "run", lambda until, jobs: True)
+    with pytest.raises(SystemExit, match="NO MEANS"):
+        tune.run_plan(0, [tmp_path / "a", tmp_path / "b"], tune.again_jobs)
+
+
+def test_a_job_that_failed_twice_gets_another_chance_after_a_restart(monkeypatch, tmp_path):
+    tries = []
+    monkeypatch.setattr(tune, "TRIALS", tmp_path)
+    monkeypatch.setattr(tune.time, "sleep", lambda s: None)
+    monkeypatch.setattr(tune.study, "one_run", lambda out, *how: (out.mkdir(), tries.append(out), json.loads("")))         # as when kubectl answers nothing
+    clock = iter(range(1, 99))
+    monkeypatch.setattr(tune.time, "time", lambda: next(clock))
+    for n in (2, 4):
+        assert tune.do(("seeded", 2.5, 16), 1e12) and len(tries) == n
+    assert not (tune.folder(("seeded", 2.5, 16)) / "done").exists()

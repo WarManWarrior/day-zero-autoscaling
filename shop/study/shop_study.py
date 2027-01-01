@@ -27,7 +27,7 @@ KIT = HERE.parents[1] / "pilot"
 sys.path[:0] = [str(HERE.parent), str(KIT), str(KIT / "controllers")]
 import judge  # noqa: E402  (the pilot's limits and verdict)
 import manifests  # noqa: E402
-from day_zero import DayZeroPolicy, LaunchPlan, ReplicaLimits, RouteCosts, cores, megabytes  # noqa: E402
+from day_zero import DayZeroPolicy, LaunchPlan, ReplicaLimits, RouteCosts, cores, megabytes, parse_answered, parse_arrivals  # noqa: E402
 
 ARMS, PATTERNS, USERS = ["ours", "reactive_costs", "hpa_rate", "hpa_cpu", "prophet"], [1, 2, 3, 4, 5], 600
 MAX_PODS, WINDOW, BIN = 8, 600, 5
@@ -50,7 +50,8 @@ def say(text):
 
 
 def sh(*cmd, give=None, check=True):
-    return subprocess.run(cmd, input=give, capture_output=True, text=True, check=check).stdout
+    """No command may hang for ever: then neither `stop` nor --until would ever be looked at."""
+    return subprocess.run(cmd, input=give, capture_output=True, text=True, check=check, timeout=900).stdout
 
 
 def kubectl(*args, **how):
@@ -76,8 +77,7 @@ def counts():
     """Requests that reached each backend so far, from HAProxy."""
     import urllib.request
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://localhost:30404/metrics", timeout=5) as r:
-        page = r.read().decode()
-    return {n: float(v) for n, v in re.findall(r'haproxy_backend_sessions_total\{proxy="(r_[^"]+)"\} (\S+)', page)}
+        return parse_arrivals(r.read().decode())
 
 
 def make_costs(measured=HERE.parent / "out"):
@@ -122,11 +122,15 @@ def combine(rows, calls, startups):
 
 def answered():
     """Requests each backend has answered properly. Those that HAProxy turned away used no CPU in a pod."""
-    page = sh("docker", "exec", NODE, "wget", "-qO-", "http://localhost:30404/metrics")     # from inside: not every cluster maps this port to the machine
-    out = {}
-    for name, n in re.findall(r'haproxy_backend_http_responses_total\{proxy="(r_[^"]+)",code="[23]xx"\} (\S+)', page):
-        out[name] = out.get(name, 0) + float(n)
-    return out
+    return parse_answered(sh("docker", "exec", NODE, "wget", "-qO-", "http://localhost:30404/metrics"))     # from inside: not every cluster maps this port to the machine
+
+
+def idle_use(services):
+    """Processors each service's one pod uses without any users."""
+    import measure
+    first = measure.read_all(services)
+    time.sleep(20)
+    return {s: (b - first[s][0]) / (t - first[s][1]) for s, (b, t) in measure.read_all(services).items()}
 
 
 def users_to_fill(pods, most):
@@ -150,9 +154,7 @@ def loaded_costs(users=USERS, seconds=90):
     deploy()
     time.sleep(20)
     watched = list(costs)
-    first = measure.read_all(watched)
-    time.sleep(20)
-    idle = {s: (b - first[s][0]) / (t - first[s][1]) for s, (b, t) in measure.read_all(watched).items()}
+    idle = idle_use(watched)
     for service in busy:
         for s in busy:
             kubectl("-n", "shop", "scale", f"deploy/{s}", f"--replicas={1 if s == service else int(need[s] / 0.4) + 1}")
@@ -272,7 +274,7 @@ def record(path, stop):
                 pods = json.loads(kubectl("-n", "shop", "get", "pods", "-o", "json"))["items"]
                 out.writerow([f"{now:.2f}", *(n for s in manifests.SERVICES for n in tally(pods, s))])
                 f.flush()
-            except (subprocess.CalledProcessError, ValueError):
+            except (subprocess.SubprocessError, ValueError):
                 pass
             stop.wait(max(0, 1 - (time.time() - now)))
 
@@ -286,13 +288,30 @@ def record_use(path, stop, every=5):
         while not stop.wait(every):
             try:
                 items = json.loads(kubectl("get", "--raw", "/apis/metrics.k8s.io/v1beta1/namespaces/shop/pods"))["items"]
-            except (subprocess.CalledProcessError, ValueError):
+            except (subprocess.SubprocessError, ValueError):
                 continue
             for row in use_rows(items):
                 if row[:3] not in seen:
                     seen.add(row[:3])
                     out.writerow(row)
             f.flush()
+
+
+def working(items):
+    """How many of these Kubernetes autoscalers can read what they scale on."""
+    return sum(any(c["type"] == "ScalingActive" and c["status"] == "True" for c in h["status"].get("conditions", [])) for h in items)
+
+
+def record_hpa(path, stop, every=5):
+    """How many Kubernetes autoscalers work, all through the run: broken() sees only the end. For every autoscaler, so that none gets extra load."""
+    with path.open("w") as f:
+        f.write("time,working\n")
+        while not stop.wait(every):
+            try:
+                f.write(f"{time.time():.1f},{working(json.loads(kubectl('-n', 'shop', 'get', 'hpa', '-o', 'json'))['items'])}\n")
+                f.flush()
+            except (subprocess.SubprocessError, ValueError):
+                pass
 
 
 def use_rows(items):
@@ -337,16 +356,18 @@ def one_run(out, arm, pattern, setting=None):
     sh("docker", "rm", "-f", "pilot-scaler", "pilot-k6", check=False)
     deploy()
     images = sh("docker", "image", "inspect", "-f", "{{.RepoTags}} {{.Id}}", "shop:1", "pilot-controllers", check=False)
-    (out / "env.txt").write_text(f"{time.strftime('%FT%T%z')}\n{sh('git', 'rev-parse', 'HEAD')}{sh('uname', '-r')}{kubectl('version')}{images}"
+    (out / "env.txt").write_text(f"{time.strftime('%FT%T%z')}\n{sh('git', 'rev-parse', 'HEAD')}{sh('git', 'describe', '--always', '--dirty')}{sh('uname', '-r')}{kubectl('version')}{images}"
                                  f"{Path('/proc/loadavg').read_text()}ARM={arm} PATTERN={pattern} SETTING={setting or "usual"} USERS={USERS} MAX_PODS={MAX_PODS}\n")
     stop = threading.Event()
     recorder = threading.Thread(target=record, args=(out / "pods.csv", stop))
     use = threading.Thread(target=record_use, args=(out / "use.csv", stop))
+    hpa = threading.Thread(target=record_hpa, args=(out / "hpa.csv", stop))
     try:
         start(arm, out, costs, setting)
         time.sleep(60)                                  # as in the pilot: an idle minute, still without any traffic history
         recorder.start()
         use.start()
+        hpa.start()
         k6 = subprocess.run(
             ["docker", "run", "--rm", "--name", "pilot-k6", "--network", NETWORK, "--cpuset-cpus", LOAD_CPUS, "-v", f"{HERE.parent}/load.js:/load.js:ro",
              "-v", f"{out}:/out", "grafana/k6:2.4.0", "run", "--quiet", "--no-usage-report", "-e", f"URL=http://{NODE}:30080", "-e", "PATTERN=/out/pattern.json",
@@ -359,7 +380,7 @@ def one_run(out, arm, pattern, setting=None):
             (out / "INVALID").write_text(f"k6 ended with code {k6.returncode}\n")
     finally:
         stop.set()
-        for t in (recorder, use):
+        for t in (recorder, use, hpa):
             if t.is_alive():
                 t.join()
         for name in ("hpa", "events", "pods"):
@@ -369,6 +390,16 @@ def one_run(out, arm, pattern, setting=None):
     why = broken(out, arm)
     if why:
         (out / "INVALID").write_text(why + "\n")
+    elif arm.startswith("hpa_") and (silent := hpa_silence(out)) > 60:
+        say(f"CHECK {out.name}: not all Kubernetes autoscalers worked for {silent:.0f} s during the run")      # not INVALID before practice has shown that this record is right
+
+
+def hpa_silence(out):
+    """The longest time during the run, in seconds, in which not all Kubernetes autoscalers worked."""
+    began = float((out / "start.txt").read_text())
+    rows = [(float(r["time"]) - began, int(r["working"])) for r in csv.DictReader((out / "hpa.csv").open())]
+    times = [0, *(t for t, n in rows if n == len(manifests.SERVICES) and 0 < t < WINDOW), WINDOW]
+    return max(b - a for a, b in zip(times, times[1:]))
 
 
 def broken(out, arm):
@@ -376,14 +407,16 @@ def broken(out, arm):
     began = float((out / "start.txt").read_text())
     if arm.startswith("hpa_"):
         found = json.loads((out / "hpa.json").read_text())["items"]
-        ok = [h for h in found if any(c["type"] == "ScalingActive" and c["status"] == "True" for c in h["status"].get("conditions", []))]
-        if len(ok) != len(manifests.SERVICES):
-            return f"only {len(ok)} of {len(manifests.SERVICES)} Kubernetes autoscalers had a working metric at the end"
+        ok = working(found)
+        if ok != len(manifests.SERVICES):
+            return f"only {ok} of {len(manifests.SERVICES)} Kubernetes autoscalers had a working metric at the end"
     if arm.endswith("_topup") or not arm.startswith(("hpa_", "fixed")):
         lines = [json.loads(x) for x in (out / "scaler.log").read_text().splitlines() if x.startswith("{")]
         done = [x["event"] for x in lines]
-        if done.count("top_up_error") > 0.1 * done.count("top_up"):
+        if done.count("top_up_error") > 0.1 * (done.count("top_up_error") + done.count("top_up")):
             return f"{done.count('top_up_error')} changes of CPU failed, {done.count('top_up')} worked"
+        if arm == "prophet" and done.count("tick_error") > 0.1 * done.count("decision"):       # its forecasts fail and it goes on as a plain CPU rule
+            return f"{done.count('tick_error')} readings or forecasts failed, {done.count('decision')} decisions were made"
         for s in manifests.SERVICES:
             times = [0, *(x["time"] - began for x in lines if x["service"] == s and x["event"] == "decision" and 0 < x["time"] - began < WINDOW), WINDOW]
             gap = max(b - a for a, b in zip(times, times[1:]))
@@ -396,17 +429,17 @@ def broken(out, arm):
     return None
 
 
-def poor_seconds(out):
-    """[True if poor] for each 5 seconds. Poor: over 5% of the requests sent then failed or were slow (1 s; 5 s for photos and reports)."""
+def poor_seconds(out, kinds=None):
+    """[True if poor] for each 5 seconds, for all kinds of request or only these. Poor: over 5% of the requests sent then failed or were slow (1 s; 5 s for photos and reports)."""
     metrics = json.loads((out / "k6-summary.json").read_text())["metrics"]
     knots = json.loads((out / "pattern.json").read_text())["knots"]
     top, result = max(r for _, r in knots), []
     for b in range(WINDOW // BIN):
-        seen = [[metrics.get(f"{name}{{bin:{b},kind:{k}}}", {"values": {}})["values"].get("count", 0) for name in ("sent", "poor")] for k in KINDS]
+        seen = {k: [metrics.get(f"{name}{{bin:{b},kind:{k}}}", {"values": {}})["values"].get("count", 0) for name in ("sent", "poor")] for k in KINDS}
         users = USERS * min(judge.line(knots, b * BIN), judge.line(knots, (b + 1) * BIN)) / top
         # No request at all while at least 20 users are about means that all of them are stuck waiting.
-        stuck = users >= 20 and not any(sent for sent, _ in seen)
-        result.append(stuck or any(poor >= POOR_LEAST and poor > POOR_SHARE * sent for sent, poor in seen))
+        stuck = users >= 20 and not any(sent for sent, _ in seen.values())
+        result.append(stuck or any(poor >= POOR_LEAST and poor > POOR_SHARE * sent for sent, poor in (seen[k] for k in kinds or KINDS)))
     return result
 
 
@@ -457,7 +490,7 @@ def run_all():
             say(f"run {n} of {len(todo)}: {arm}, pattern {pattern}, attempt {attempt + 1}")
             try:
                 one_run(out, arm, pattern)
-            except (subprocess.SubprocessError, OSError, TypeError) as e:
+            except (subprocess.SubprocessError, OSError, TypeError, ValueError) as e:
                 (out / "INVALID").write_text(f"{type(e).__name__}: {e}\n{getattr(e, 'stderr', '')}")
             if (out / "INVALID").exists():
                 say((out / "INVALID").read_text().strip())

@@ -217,3 +217,20 @@ def test_capacity_steps_fit_the_machine():
     for _, users, front, burned, size in capacity.STEPS:
         pods = capacity.pods_for(costs, users) | ({"storefront": front} if front else {})
         assert sum(n * costs[s]["pod_cores"] for s, n in pods.items()) * 0.8 + burned + (size - 1) * 0.5 <= 10
+
+
+def test_a_kubernetes_autoscaler_that_stops_in_the_middle_is_seen(tmp_path):
+    (tmp_path / "start.txt").write_text("1000")
+    rows = [(1000 + t, 12 if t < 100 or t > 400 else 11) for t in range(-50, 620, 5)]
+    (tmp_path / "hpa.csv").write_text("time,working\n" + "".join(f"{t},{n}\n" for t, n in rows))
+    assert study.hpa_silence(tmp_path) == 310
+    item = lambda ok: {"status": {"conditions": [{"type": "ScalingActive", "status": ok}]}}       # noqa: E731
+    assert study.working([item("True"), item("False"), {"status": {}}]) == 1
+
+
+def test_no_sign_in_for_five_seconds_is_not_poor_service(tmp_path):
+    count = lambda n: {"values": {"count": n}}          # noqa: E731
+    (tmp_path / "pattern.json").write_text(json.dumps({"knots": [[0, 600], [600, 600]]}))
+    (tmp_path / "k6-summary.json").write_text(json.dumps({"metrics": {
+        **{f"sent{{bin:{b},kind:light}}": count(100) for b in range(120)}, "sent{bin:3,kind:login}": count(4), "poor{bin:3,kind:login}": count(2)}}))
+    assert study.poor_seconds(tmp_path) == study.poor_seconds(tmp_path, ["login"]) == [b == 3 for b in range(120)]

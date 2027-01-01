@@ -309,3 +309,27 @@ def test_learning_as_a_whole_ignores_noise_but_not_a_wrong_cost():
     fresh.learn({"a": 50}, 0.9, 3, RouteCosts({"a": 0.01}, 1.0, 15))
     fresh.forget()
     assert fresh.apply(RouteCosts({"a": 0.01}, 1.0, 15)).cpu_seconds == {"a": 0.01}
+
+
+def test_a_late_reading_does_not_inflate_the_last_minutes_average():
+    soon = {}
+    for last in (5.0, 15.0):
+        guesses = Guesses()
+        for _ in range(40):
+            guesses.soon(5.0, 100.0, 0.0, 20.0, 200.0)
+        soon[last] = guesses.soon(last, 100.0, 0.0, 20.0, 200.0)
+    assert soon[5.0] == pytest.approx(100) and soon[15.0] == pytest.approx(100, rel=0.05)
+
+
+def test_requests_being_worked_on_as_usual_are_no_queue():
+    policy = DayZeroPolicy.seeded(RouteCosts({"heavy": 1.0}, 0.5, 15, top_up=2.0), {"heavy": 0.4})
+    policy.decide(0, {"heavy": 0.2}, 1)
+    assert policy.cpu_now(0, {"heavy": 0.2}, {"heavy": 0.4}, 1) == 1          # each takes 2 s, so 0.4 are always there
+    assert policy.cpu_now(1, {"heavy": 0.2}, {"heavy": 3}, 1) == 2
+
+
+def test_silence_after_traffic_is_no_error_with_the_forecast_on():
+    policy = DayZeroPolicy.steady(COSTS, limits=ReplicaLimits())
+    route = next(iter(COSTS.cpu_seconds))
+    for i, n in enumerate((0, 0, 100, 0)):
+        assert policy.decide(5.0 * i, {route: n}, 1)["pods"] >= 1

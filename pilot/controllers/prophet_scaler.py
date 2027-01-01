@@ -59,9 +59,7 @@ class ProphetPolicy:
     def decide(self, now, current):
         # The HPA rule, measured pods x (average use / target), comes to total use / target.
         # Multiplying by the current count instead would grow it again on every stale reading.
-        pods = self.readings[-1][1] / (POD_CORES * self.target)
-        if self.expected is not None:
-            pods = max(pods, self.expected / (POD_CORES * self.target))
+        pods = max(self.readings[-1][1], self.expected or 0.0) / (POD_CORES * self.target)
         return self.limits.settle(now, pods, current)
 
 
