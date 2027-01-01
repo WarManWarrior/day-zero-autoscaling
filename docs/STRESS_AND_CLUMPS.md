@@ -77,5 +77,18 @@ Commit `0c06fcf`, raw numbers in [stress-test.json](../simulation/stress-test.js
 
 Expected beforehand: 1 to 3 hold, 5 fails, 4 only for slow starts. Right on all but 4, which didn't reach 10% there either.
 
+## Found afterwards, by checking the code before the practice runs
+RuFlo's reviewer, Ponytail and EGM (Google's Elephant-Goldfish Model) read the code on the same afternoon, RuFlo the method too. Nothing had run on a cluster yet. Each point was checked again before anything changed:
+
+- **The boost took busy for waiting.** On the cluster we count every request that isn't answered yet, including those being worked on. The test above counted only work that no pod had got to, so it couldn't show what that costs. Now the number that is always being worked on (arrivals a second times the seconds each takes) is left out first.
+  In the replay of the shop's requests, which does count both (`clumps.py 6`), the extra CPU falls from 368 to 201 core-seconds a run, below the 311 of the old 2 s boost. Sign-ins then have 0.7 s of poor service instead of 0.4 s; the old boost had 3.2 s. Time spent in other services still counts as waiting.
+- **The 4.6 points less CPU may not carry over in full,** for the same reason, and the test above wasn't run again with this change, because it can't see it.
+- **A late reading bent the forecast.** The last minute's average took every reading to have lasted as long as the newest one. After a failed reading the average came out far too high for a moment. Fixed. The simulation always reads every 5 s, so its figures don't change.
+- **Cost learning is faster in the simulation than on the cluster:** every 15 s there, while the cluster needs about 50 s without a change in the number of pods. During a rush it may hardly learn. The promise "never less than measured" also holds for the recent mix of requests, not for a sudden different one.
+- **Running and scoring.** A run that failed twice was skipped quietly and the averages used fewer runs: now everything stops, and no averages are given. One unreadable answer from the cluster could end the night, and a command could hang for ever: both handled. The program works out the pass mark and the poor sign-in seconds itself.
+  Ours and Prophet were checked for silence all through a run, Kubernetes' autoscalers only at the end, which could have favoured us: now recorded every five seconds. All 106 finished shop runs stay valid, and the real-traffic verdict recalculates to the same FAIL.
+- **Known and left as it is:** right after a pod is removed the boost may still count it for up to 5 s (signs of it after 1 of 69 removals); when traffic falls to exactly nothing the forecast learns from a guess it didn't use; of a checkout's two requests only the second is scored, for every autoscaler alike.
+- **Shortened** where nothing changes: shared start-up code, duplicated parsing, unused fields. Eight versions of the method make exactly the same decisions on random traffic before and after, and the simulated test above gives exactly the same file.
+
 ## Next
 The method has changed after the last practice runs and before any judged run. So it needs [new practice runs](PRACTICE_AGAIN.md) first. Older simulated tests (`next`, `final`, `slowdown`) used the method as it was then; running them again now gives other numbers.

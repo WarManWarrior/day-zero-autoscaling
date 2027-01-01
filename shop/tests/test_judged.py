@@ -60,6 +60,7 @@ def test_runs_stop_and_go_on_and_no_verdict_before_the_end(tmp_path, monkeypatch
 
     def one_run(out, arm, pattern, setting):
         out.mkdir()
+        (out / "k6-summary.json").write_text(json.dumps({"metrics": {"http_req_duration": {"values": {"p(95)": 300}}, "http_req_failed": {"values": {"rate": 0}}}}))
         ran.append(out)
         if len(ran) == 30:
             (tmp_path / "STOP").touch()

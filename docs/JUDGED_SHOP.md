@@ -21,7 +21,7 @@ That needs an application whose launch needs more than one pod of a service. `se
 
 **Our method changed on the afternoon of 1 January, also before any run** ([what and why](STRESS_AND_CLUMPS.md)). The owner asked for it after seeing slow sign-ins in practice. It was chosen in simulation on other traffic, and nothing has touched patterns 11 to 15. The boost in `hpa_rate_topup` got the same change. [New practice runs](PRACTICE_AGAIN.md) come before the judged ones. Verdict, rule, competitors and traffic are as they were.
 
-The competitors have their best settings from the [tuning trials](TRIALS.md). Nothing is tuned from here on. Our two versions and the top-up in `hpa_rate_topup` are told to expect 600 users and know the mix of requests. The three competitors have no way to use that, so it must be said with every result.
+The competitors have their best settings from the [tuning trials](TRIALS.md). Nothing is tuned from here on. Our two versions and the top-up in `hpa_rate_topup` are told to expect 600 users and know the mix of requests. Kubernetes by request rate is given the mix too, through a target worked out from our measured costs; the number of users is ours alone. This must be said with every result. Ours also keeps pods it no longer needs for 20 s, the competitors for 60 s, as in the pilot. That saves us CPU and was never tuned for them.
 
 ## Traffic
 From another public trace, [Azure Functions 2019](https://github.com/Azure/AzurePublicDataset/blob/master/AzureFunctionsDataset2019.md) (Shahrad et al., USENIX ATC 2020, CC-BY). Every new app with enough calls in the 2021 trace has been used for tuning, simulation or judging. Nothing in this project has used the 2019 one.
@@ -48,7 +48,7 @@ This trace counts by the minute and the 2021 one was cut into 30 s, so these rus
 ## Runs
 Six autoscalers, five patterns, three times each: **90 runs, about 18.5 hours**. Each of the three rounds is complete in itself, in a shuffled order fixed in the code. The work can be split over several nights. A repeat has the same traffic and the same random numbers in the load generator, so what differs between repeats is the machine and the autoscaler.
 
-A run is repeated only if it is invalid by the [study's checks](REAL_TRAFFIC.md), never because of its score. If one fails twice, everything stops until the cause is known. There is no verdict before all 90 are done. One practice run of `seeded_alone` on pattern 8 comes first, because that version has never run on a cluster. It only checks that it works.
+A run is repeated only if it is invalid by the [study's checks](REAL_TRAFFIC.md), never because of its score. If one fails twice in a row, everything stops until the cause is known; then it gets a new chance. A run of Prophet in which over a tenth of its forecasts fail is invalid too. There is no verdict before all 90 are done. One practice run of `seeded_alone` on pattern 8 comes first, because that version has never run on a cluster. It only checks that it works.
 
 ## Scoring and success rule
 Poor service and CPU are scored exactly as in [REAL_TRAFFIC.md](REAL_TRAFFIC.md). The three runs of a pattern are averaged first. Against whichever competitor has the lowest average of poor seconds, ours must have:

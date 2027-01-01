@@ -11,7 +11,7 @@ import math
 import random
 import statistics as st
 import sys
-from collections import deque
+from collections import Counter, deque
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -34,15 +34,17 @@ def patience(c):
 
 
 class Rule(TopUp):
-    """drain: clear waiting work in this many seconds. clump: also keep this many standard deviations of random arrivals free."""
+    """drain: clear waiting work in this many seconds. usual: requests being worked on as usual don't count as waiting. clump: also keep this many standard deviations of random arrivals free."""
 
-    def __init__(self, drain=2.0, clump=0.0, window=1.0):
+    def __init__(self, drain=2.0, clump=0.0, window=1.0, usual=False):
         super().__init__(drain_seconds=drain)
-        self.clump, self.window = clump, window
+        self.clump, self.window, self.usual = clump, window, usual
 
     def size_for(self, now, rates, waiting, ready, cost, pod, most):
         asked = sum(v * cost[r] for r, v in rates.items())
         spread = math.sqrt(sum(v * cost[r] ** 2 for r, v in rates.items()) / self.window)
+        # waiting: {kind: requests not yet answered}
+        waiting = sum(cost[r] * max(0.0, k - (rates.get(r, 0.0) * cost[r] / pod if self.usual else 0.0)) for r, k in waiting.items())
         need = (asked + self.clump * spread + waiting / self.drain_seconds) / (ready * pod)
         times = max(1.0, min(self.most, most, math.ceil(need / self.step - 1e-9) * self.step))
         self._asked = [(t, x) for t, x in self._asked if now - t < self.keep_seconds] + [(now, times)]
@@ -55,6 +57,7 @@ RULES = {
     "cleared in 1 s": lambda w: Rule(1.0),
     "cleared in 0.5 s": lambda w: Rule(0.5),
     "cleared in half the accepted wait": lambda w: Rule(w / 2),
+    "the same, without what is being worked on": lambda w: Rule(w / 2, usual=True),
     "cleared in a quarter of it": lambda w: Rule(w / 4),
     "room for clumps, 1 sd": lambda w: Rule(2.0, 1.0, w),
     "room for clumps, 2 sd": lambda w: Rule(2.0, 2.0, w),
@@ -94,7 +97,7 @@ def one(args):
                 rates = {}
                 for _, r in seen:
                     rates[r] = rates.get(r, 0) + 0.2
-                sizes.append(rule.size_for(t, rates, sum(cost[x[1]] for x in [*line, *(x for w in working for x in w)]), n, cost, pod, most))
+                sizes.append(rule.size_for(t, rates, Counter(x[1] for x in [*line, *(x for w in working for x in w)]), n, cost, pod, most))
             else:
                 sizes.append(1.0)
             held += n * pod * (max(sizes[-2:]) - 1)
@@ -137,10 +140,10 @@ def main(seeds=6):
         print(f"{run.parent.name} {run.name[-9:]}: sign-ins, simulated and real (s): " + ", ".join(
             f"{n} {took[int(q * len(took))]:.2f} {real[k] / 1000:.2f}" for n, k, q in (("median", "med", 0.5), ("p95", "p(95)", 0.95), ("p99", "p(99)", 0.99))))
     print("SIMULATION. Poor seconds / extra core-seconds per run")
-    print(f"{'':36s}" + "".join(f"{s:>18s}" for s in services) + f"{'all: extra CPU':>18s}")
+    print(f"{'':42s}" + "".join(f"{s:>18s}" for s in services) + f"{'all: extra CPU':>18s}")
     for r in RULES:
         got = {s: [st.mean(rows[run, s, r, k][i] for run in RUNS for k in range(seeds)) for i in (0, 1)] for s in services}
-        print(f"{r:36s}" + "".join(f"{p:8.1f} /{c:7.0f} " for p, c in got.values()) + f"{sum(c for _, c in got.values()):14.0f}")
+        print(f"{r:42s}" + "".join(f"{p:8.1f} /{c:7.0f} " for p, c in got.values()) + f"{sum(c for _, c in got.values()):14.0f}")
 
 
 if __name__ == "__main__":

@@ -8,9 +8,7 @@ Safe to interrupt: a run cut short is repeated, finished ones never are.
 """
 import argparse
 import csv
-import fcntl
 import json
-import math
 import statistics as st
 import sys
 from datetime import datetime
@@ -112,12 +110,14 @@ def decide(data):
 
 
 def judge():
-    data, left = {}, 0
+    data, replies, left = {}, {}, 0
     for n, place in enumerate(ROUNDS):
         for arm, value, p in jobs(n):
             out = place / f"{arm}-{value:.2f}-pattern-{p}"
             if (out / "done").exists():
                 data.setdefault(arm, {}).setdefault(p, []).append(study.score(out))
+                m = json.loads((out / "k6-summary.json").read_text())["metrics"]
+                replies.setdefault(arm, []).append((m["http_req_duration"]["values"]["p(95)"], 100 * m["http_req_failed"]["values"]["rate"]))
             else:
                 left += 1
     if left:
@@ -126,6 +126,7 @@ def judge():
     alone = decide({**{a: data[a] for a in COMPETITORS}, "seeded": data["seeded_alone"]})[2][best]
     lines = [f"{a:15s} {poor:6.1f} s poor {cpu:7.0f} core-s   " + "  ".join(f"{p}: {[r[0] for r in runs]}" for p, runs in sorted(data[a].items()))
              for a, (poor, cpu) in sorted(mean.items(), key=lambda x: x[1])]
+    lines += [f"{a:15s} 95th-percentile reply {st.mean(x[0] for x in r):5.0f} ms, failed requests {st.mean(x[1] for x in r):.2f}%, means over the runs" for a, r in replies.items()]
     lines += [f"against {a}: {json.dumps({k: round(v, 3) for k, v in d.items()})}" for a, d in found.items()]
     lines += [f"VERDICT, against the best competitor ({best}): {'PASS' if found[best]['met'] else 'FAIL'}",
               f"Our autoscaler adds something beyond the CPU top-up (against hpa_rate_topup): {'YES' if found['hpa_rate_topup']['met'] else 'NOT SHOWN'}",
@@ -148,13 +149,7 @@ def main():
     elif a.what == "stop":
         tune.STOP.touch()
     else:
-        if a.until and not a.until.tzinfo:
-            ap.error("--until needs its time zone")
-        with open("/tmp/pilot-run.lock", "w") as lock:  # shared with every other runner: never two runs at once
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            tune.STOP.parent.mkdir(parents=True, exist_ok=True)
-            tune.STOP.unlink(missing_ok=True)
-            raise SystemExit(0 if run(a.until.timestamp() if a.until else math.inf) else 3)
+        tune.alone(ap, a.until, run)
 
 
 if __name__ == "__main__":

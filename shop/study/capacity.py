@@ -70,14 +70,6 @@ def step(name, users, front, burned, size, costs):
             "answered": {r: after[r] - before.get(r, 0) for r in after}, "started": time.strftime("%FT%T%z"), "commit": study.sh("git", "rev-parse", "HEAD").strip()}
 
 
-def idle_use(costs):
-    """Processors each service's one pod uses without any users."""
-    import measure
-    first = measure.read_all(list(costs))
-    time.sleep(20)
-    return {s: (b - first[s][0]) / (t - first[s][1]) for s, (b, t) in measure.read_all(list(costs)).items()}
-
-
 def per_request(row, service, costs):
     """CPU really used / CPU that costs.json explains by the front-door requests, which is how the autoscaler works it out. None if it had too little to do."""
     explained = sum(n * costs[service]["cpu_seconds"].get(r, 0) for r, n in row["answered"].items())
@@ -121,7 +113,7 @@ def main():
             costs = json.loads(study.COSTS.read_text())
             study.deploy()
             time.sleep(20)
-            idle = idle_use(costs)
+            idle = study.idle_use(list(costs))
             for name, *how in STEPS:
                 path = OUT / f"step-{name}.json"
                 if not path.exists():

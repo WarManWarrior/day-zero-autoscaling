@@ -53,10 +53,7 @@ def megabytes(quantity: str) -> float:
 
 
 def _ready_at(pod):
-    for condition in pod.status.conditions or []:
-        if condition.type == "Ready" and condition.status == "True":
-            return condition.last_transition_time
-    return None
+    return next((c.last_transition_time for c in pod.status.conditions or [] if c.type == "Ready" and c.status == "True"), None)
 
 
 def parse_arrivals(text: str, prefix: str = "r_") -> dict[str, float]:
@@ -64,8 +61,7 @@ def parse_arrivals(text: str, prefix: str = "r_") -> dict[str, float]:
 
     ``haproxy_backend_http_requests_total`` looks similar but leaves out queued requests.
     """
-    found = _SESSIONS.findall(text)
-    return {name: float(value) for name, value in found if name.startswith(prefix)}
+    return {n: float(v) for n, v in _SESSIONS.findall(text) if n.startswith(prefix)}
 
 
 def parse_answered(text: str, prefix: str = "r_") -> dict[str, float]:
@@ -296,7 +292,7 @@ class CostLearner:
     drift: float = 0.02         # how much a cost may change between two readings
     low: float = 0.5
     high: float = 2.0
-    whole: bool = False         # one kind may turn out cheaper, but all together never count for less than measured (instead of low=1, which adds up noise)
+    whole: bool = False         # one kind may turn out cheaper, but in the recent mix all together never count for less than measured (instead of low=1, which adds up noise)
     settle_seconds: float = 20.0
     window_seconds: float = 30.0
     full: float = 0.95
@@ -397,7 +393,7 @@ class Guesses:
     average_seconds: float = 60.0
     memory_seconds: float = 120.0
     strict: float = 20.0            # how quickly a guess that misses loses its weight
-    _past: list[tuple[float, float]] = field(default_factory=list, init=False)          # (seconds, crowd)
+    _past: list[tuple[float, float, float]] = field(default_factory=list, init=False)   # (when, crowd, for how many seconds)
     _missed: list[float] = field(default_factory=lambda: [0.0] * 5, init=False)
     _waiting: list[tuple[float, list[float]]] = field(default_factory=list, init=False)
     _clock: float = field(default=0.0, init=False)
@@ -408,10 +404,10 @@ class Guesses:
             _, said = self._waiting.pop(0)
             keep = math.exp(-seconds / self.memory_seconds)
             self._missed = [m * keep + abs(g - crowd) / max(most, 1e-9) for m, g in zip(self._missed, said)]
-        self._past.append((self._clock, crowd))
+        self._past.append((self._clock, crowd, seconds))
         self._past = [x for x in self._past if x[0] > self._clock - self.average_seconds + 1e-6]
         # Seconds before the first reading count as empty, as they were.
-        average = sum(v for _, v in self._past) * seconds / self.average_seconds
+        average = sum(v * s for _, v, s in self._past) / self.average_seconds
         said = [crowd, *(max(0.0, crowd + slope * d * (1 - math.exp(-lead / d))) for d in (4.0, 10.0)), average, (crowd + average) / 2]
         self._waiting.append((self._clock + lead, said))
         least = min(self._missed)
@@ -543,8 +539,7 @@ class DayZeroPolicy:
     startup_seconds: float = field(init=False)
     _growth: float = field(default=1.0, init=False)
     _crowds: list[float] = field(default_factory=list, init=False)
-    _last_rates: dict[str, float] | None = field(default=None, init=False)
-    _last_time: float = field(default=0.0, init=False)
+    _last_time: float | None = field(default=None, init=False)
     _past: list[tuple[float, dict[str, float]]] = field(default_factory=list, init=False)
     _expected: list[tuple[float, int]] = field(default_factory=list, init=False)
 
@@ -605,6 +600,9 @@ class DayZeroPolicy:
         if not self.top_up:
             return 1.0
         slower = self.costs.factor(ready)       # the same request takes more CPU when more pods are running
+        if self.top_up.hurry:       # requests being worked on as usual aren't a queue: v a second, for cost / pod_cores seconds each
+            prices = self.prices.cpu_seconds
+            waiting = {r: max(0.0, n - rates.get(r, 0.0) * prices.get(r, 0.0) * slower / self.costs.pod_cores) for r, n in waiting.items()}
         return self.top_up.size(now, self.prices.demand(rates) * max(1.0, self._growth) * slower, self.prices.demand(waiting) * slower, ready, self.costs)
 
     @property
@@ -667,19 +665,19 @@ class DayZeroPolicy:
             self._expect_more(sum(rates.values()))
         plan, users = self.plan, sum(rates.values())
         if self.crowd:
-            seconds = now - self._last_time if self._last_rates is not None and now > self._last_time else self.interval_seconds
+            seconds = now - self._last_time if self._last_time is not None and now > self._last_time else self.interval_seconds
             rates, growth = self.crowd.read(seconds, rates, lead)
             if self.misses:
                 room = self.misses.room(now, seconds, users, self.crowd.soon, sum(plan.peak_rates.values()), lead)
                 plan = replace(plan, rise=room / lead)
         self._growth = growth
         demand = self.prices.demand(rates)
-        if self._last_rates is not None and now > self._last_time:
-            self._past = [*self._past, (now - self._last_time, dict(rates))][-2 * self.trend_readings:]
-        elif self._last_rates is None:
+        if self._last_time is None:
             self._past = [(self.interval_seconds, dict(rates))]
+        elif now > self._last_time:
+            self._past = [*self._past, (now - self._last_time, dict(rates))][-2 * self.trend_readings:]
         expected = demand + self._coming()
-        self._last_rates, self._last_time = dict(rates), now
+        self._last_time = now
         if self.hold_startups:
             self.limits.hold_seconds = max(15.0, self.hold_startups * self.startup_seconds)
         if full and self.check and demand > 0:
@@ -692,7 +690,7 @@ class DayZeroPolicy:
         planned = plan.pods({r: v * growth for r, v in rates.items()}, lead, self.prices, self.limits.n_max) if plan else 0.0
         ease = max(min(1.0, growth), 1 / max(1.0, self.most_cores / self.costs.pod_cores)) if self.lean else 1.0
         need = self.combine(self._need(demand * ease), memory)
-        soon = need if expected == demand else self.combine(self._need(expected * ease), memory * expected / demand)
+        soon = need if expected == demand else self.combine(self._need(expected * ease), memory * expected / demand if demand else memory)
         more = max(min(current + 1, self.limits.n_max) if drowning else 0, min(self.limits.n_max, math.ceil(planned - 1e-9)))
         if self.forecast_expires:
             pods = max(self.limits.settle(now, need, current, more), self._ahead(now, soon, expected > demand, current))

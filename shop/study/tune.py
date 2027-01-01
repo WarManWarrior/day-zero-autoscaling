@@ -39,12 +39,7 @@ STOP = TRIALS / "STOP"
 
 
 def first_jobs():
-    rng, jobs = random.Random(20261230), []
-    for p in PATTERNS:
-        block = [(a, v, p) for a, values in GRID.items() for v in values] + [(*REFERENCE, p)]
-        rng.shuffle(block)
-        jobs += block
-    return jobs
+    return added_jobs({**GRID, REFERENCE[0]: [REFERENCE[1]]}, 20261230)
 
 
 def added_jobs(grid=ADDED, seed=20261231, patterns=PATTERNS):
@@ -89,7 +84,7 @@ def scores(where=None):
 def choose(found, arm):
     """The setting the rule picks, or None while one that was planned has no valid run on some pattern."""
     tried = {v: r for (a, v), r in found.items() if a == arm and set(r) == set(PATTERNS)}
-    if not set({**GRID, **ADDED, **PLAN}[arm]) <= set(tried):
+    if not set({**ADDED, **PLAN, **GRID}[arm]) <= set(tried):
         return None
     mean = {v: [st.mean(x[i] for x in r.values()) for i in range(3)] for v, r in tried.items()}
     fits = [v for v in mean if mean[v][2] <= MAX_CPU]
@@ -115,10 +110,9 @@ def extra_jobs():
 
 
 def do(job, until):
-    """True once the job is settled: done, or failed twice. False when asked to stop, or when there is no time left for it."""
-    out = folder(job)
+    """True once the job is settled: done, or failed twice since this program started. False when asked to stop, or when there is no time left for it."""
+    out, failed = folder(job), 0
     while not (out / "done").exists():
-        failed = len(list((TRIALS / "discarded").glob(f"*-{out.name}-INVALID")))
         if failed >= 2:
             say(f"skipped {out.name}: it failed twice")
             return True
@@ -129,11 +123,12 @@ def do(job, until):
         say(f"{job[0]} at {job[1]:.2f}, pattern {job[2]}")
         try:
             study.one_run(out, job[0], job[2], job[1])
-        except (subprocess.SubprocessError, OSError, TypeError) as e:
+        except (subprocess.SubprocessError, OSError, TypeError, ValueError) as e:
             (out / "INVALID").write_text(f"{type(e).__name__}: {e}\n{getattr(e, 'stderr', '')}")
         if (out / "INVALID").exists():
             say((out / "INVALID").read_text().strip())
             put_away(out, "INVALID")
+            failed += 1
         else:
             (out / "done").write_text(json.dumps(job))
             say(f"   {study.score(out)[0]} s poor, {study.score(out)[1]:.0f} core-s")
@@ -164,13 +159,29 @@ def run_plan(until, rounds=None, jobs=plan_jobs):
     for n, TRIALS in enumerate(rounds):
         if not run(until, jobs(n)):
             return False
+        missing = [folder(j).name for j in jobs(n) if not (folder(j) / "done").exists()]
+        if missing:         # a mean of fewer runs, or of other patterns, would not be comparable
+            raise SystemExit(f"STOPPED, NO MEANS: failed twice in {TRIALS.name}: {', '.join(missing)}. Find out why, then start again")
     both = [scores(d) for d in rounds]
     print("MEANS OF BOTH ROUNDS, TRIALS AND NOT RESULTS")
     for a, v in both[0]:
         runs = [x for b in both for x in b.get((a, v), {}).values()]
         poor, cpu, times = (st.mean(x[i] for x in runs) for i in range(3))
         print(f"{a:16s} {v:7.2f} {poor:8.1f} {cpu:8.0f} {times:9.2f}   {len(runs)} runs, poor {[x[0] for x in runs]}")
+    if jobs is again_jobs:
+        print(again_mark(both))
+        for a, v in both[0]:
+            print(f"poor sign-in seconds, {a}: {[study.BIN * sum(study.poor_seconds(d / f'{a}-{v:.2f}-pattern-{p}', ['login'])) for d in rounds for p in AGAIN_PATTERNS]}")
     return True
+
+
+def again_mark(both):
+    """The pass mark in docs/PRACTICE_AGAIN.md. both: scores() of each round."""
+    mean = {a: [st.mean(x[i] for b in both for x in b[a, v[0]].values()) for i in (0, 1)] for a, v in AGAIN.items()}
+    (poor, cpu), others = mean.pop("seeded"), mean
+    service = all(p - poor >= 10 - 1e-9 and poor <= 0.7 * p + 1e-9 for p, _ in others.values()) and min(p for p, _ in others.values()) >= 15
+    cheap = all(cpu <= 1.1 * c + 1e-9 for _, c in others.values())
+    return "MARK " + ("MET" if service and cheap else "MISSED on CPU alone" if service else "MISSED")
 
 
 def run(until, added=None):
@@ -193,8 +204,19 @@ def report():
     for (a, v), by in sorted(found.items()):
         poor, cpu, times = (st.mean(r[i] for r in by.values()) for i in range(3))
         print(f"{a:16s} {v:7.2f} {poor:8.1f} {cpu:8.0f} {times:9.2f}   {sorted(by)}")
-    for a in [*GRID, *(x for x in {**ADDED, **PLAN} if any(k[0] == x for k in found))]:
+    for a in [*GRID, *(x for x in {**ADDED, **PLAN} if any(k[0] == x for k in found))] if TRIALS.name == "tuning" else []:
         print(f"{a}: {choose(found, a) or 'not all of its runs are done'}")
+
+
+def alone(ap, until, work):
+    """Do work(until) with no other run going on. Ends the program: 0 when all is done, 3 when stopped with more to do."""
+    if until and not until.tzinfo:
+        ap.error("--until needs its time zone")
+    with open("/tmp/pilot-run.lock", "w") as lock:      # shared with every other runner
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        STOP.parent.mkdir(parents=True, exist_ok=True)
+        STOP.unlink(missing_ok=True)                    # here and not in each round, or a stop asked for between rounds would be lost
+        raise SystemExit(0 if work(until.timestamp() if until else math.inf) else 3)
 
 
 def main():
@@ -207,14 +229,8 @@ def main():
     ap.add_argument("--beside-prophet", action="store_true", help="the practice runs in docs/PRACTICE_PROPHET.md")
     a = ap.parse_args()
     if a.what == "run":
-        if a.until and not a.until.tzinfo:
-            ap.error("--until needs its time zone")
-        with open("/tmp/pilot-run.lock", "w") as lock:  # shared with the pilot and shop_study.py: never two runs at once
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            STOP.parent.mkdir(parents=True, exist_ok=True)
-            STOP.unlink(missing_ok=True)                # here and not in each round, or a stop asked for between rounds would be lost
-            until = a.until.timestamp() if a.until else math.inf
-            raise SystemExit(0 if (run_plan(until) if a.plan else run_plan(until, BESIDE_ROUNDS, beside_jobs) if a.beside_prophet else run_plan(until, AGAIN_ROUNDS, again_jobs) if a.again else run(until, added_jobs() if a.added else None)) else 3)     # 3: stopped, more to do
+        alone(ap, a.until, run_plan if a.plan else lambda until: run_plan(until, BESIDE_ROUNDS, beside_jobs) if a.beside_prophet else
+              run_plan(until, AGAIN_ROUNDS, again_jobs) if a.again else run(until, added_jobs() if a.added else None))
     elif a.what == "stop":
         STOP.touch()
     elif a.what == "report":
