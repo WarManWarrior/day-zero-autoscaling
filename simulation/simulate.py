@@ -388,7 +388,7 @@ def elastic(costs, peak, guess=1.0, share=0.5, top_up=True, **crowd):
     peak = {r: v * guess * 0.8 for r, v in peak.items()}
     p = DayZeroPolicy.elastic(costs, peak, trust=1.0, limits=ReplicaLimits(n_max=MAX_PODS), plan=LaunchPlan(peak, share=share, rise=0.002),
                               crowd=Crowd(peak, **{"damping_seconds": 5.0, **crowd}))
-    size = lambda t, rates, waiting, ready: p.top_up.size(t, costs.demand(rates) * p._growth, waiting, ready, costs)     # noqa: E731
+    size = lambda t, rates, waiting, ready: p.top_up.size(t, costs.demand(rates) * max(1.0, p._growth), waiting, ready, costs)     # noqa: E731
     return lambda t, r, n: p.decide(t, r, n)["pods"], size if top_up else None
 
 
@@ -535,7 +535,7 @@ def helped(costs, peak, guess=1.0, times=2.2, fixed=None, **crowd):
     p.plan = replace(p.plan, share=3.5 * 0.08 * math.sqrt((costs.startup_seconds + STEP) / 20))       # as in that test
     if fixed:
         p.plan = replace(p.plan, rise=fixed / (costs.startup_seconds + STEP))
-    return (lambda t, r, n: p.decide(t, r, n)["pods"]), lambda t, rates, waiting, ready: p.top_up.size(t, costs.demand(rates) * p._growth, waiting, ready, costs)
+    return (lambda t, r, n: p.decide(t, r, n)["pods"]), lambda t, rates, waiting, ready: p.top_up.size(t, costs.demand(rates) * max(1.0, p._growth), waiting, ready, costs)
 
 
 FEW, FINAL_FILLS = (0.8, 1.4, 1.8, 2.2, 2.6, 3.2), (0.7, 0.75, 0.8, 0.85, 0.9, 0.95)
@@ -644,7 +644,7 @@ def slow_arm(arm, c, peak, curve, watch):
         return p.decide(t, rates, n, drowning=drowning)["pods"]
 
     # `waiting` is real work here; on the cluster requests are counted and priced the same way.
-    return decide, lambda t, rates, waiting, ready: p.top_up.size(t, k.demand(rates) * p._growth * k.factor(ready), waiting, ready, k)
+    return decide, lambda t, rates, waiting, ready: p.top_up.size(t, k.demand(rates) * max(1.0, p._growth) * k.factor(ready), waiting, ready, k)
 
 
 SLOW_FILLS = 0.65, 0.7, 0.8, 0.85, 0.9, 0.95

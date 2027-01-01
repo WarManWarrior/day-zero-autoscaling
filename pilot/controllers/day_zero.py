@@ -150,6 +150,11 @@ class RouteCosts:
             raise ValueError(f"{path}: a pod needs more memory than it uses when idle, and memory costs can't be negative")
         return costs
 
+    @property
+    def patience(self) -> float:
+        """Seconds users accept to wait: 1, or 2.5 times what the heaviest request takes on a pod of its own."""
+        return max(1.0, 2.5 * max(self.cpu_seconds.values()) / self.pod_cores)
+
     def factor(self, pods: float) -> float:
         """Straight lines between the measured pod counts, flat beyond them."""
         points = self.cpu_factor
@@ -291,10 +296,12 @@ class CostLearner:
     drift: float = 0.02         # how much a cost may change between two readings
     low: float = 0.5
     high: float = 2.0
+    whole: bool = False         # one kind may turn out cheaper, but all together never count for less than measured (instead of low=1, which adds up noise)
     settle_seconds: float = 20.0
     window_seconds: float = 30.0
     full: float = 0.95
     times: dict[str, float] = field(default_factory=dict, init=False)       # route: live cost / measured cost
+    _mix: dict[str, float] = field(default_factory=dict, init=False)        # route: cores it took lately, as measured
     _spread: dict[str, dict[str, float]] = field(default_factory=dict, init=False)
     _pods: frozenset[str] = field(default=frozenset(), init=False)
     _since: float = field(default=0.0, init=False)
@@ -303,10 +310,14 @@ class CostLearner:
     _seen: str = field(default="", init=False)
 
     def forget(self) -> None:
-        self.times, self._spread, self._pods = {}, {}, frozenset()
+        self.times, self._spread, self._mix, self._pods = {}, {}, {}, frozenset()
 
     def apply(self, costs: RouteCosts) -> RouteCosts:
-        return replace(costs, cpu_seconds={r: c * self.times.get(r, 1.0) for r, c in costs.cpu_seconds.items()})
+        times = self.times
+        if self.whole and self._mix:
+            together = sum(x * times.get(r, 1.0) for r, x in self._mix.items()) / sum(self._mix.values())
+            times = {r: x / min(1.0, together) for r, x in times.items()}
+        return replace(costs, cpu_seconds={r: c * times.get(r, 1.0) for r, c in costs.cpu_seconds.items()})
 
     def observe(self, now: float, ready: frozenset[str], reading: tuple[str, dict[str, float]], answered: dict[str, float],
                 costs: RouteCosts) -> None:
@@ -336,6 +347,7 @@ class CostLearner:
         expected = sum(x * self.times.get(r, 1.0) for r, x in part.items())
         if expected < 0.05 * costs.pod_cores:
             return              # mostly what an idle pod uses
+        self._mix = {r: 0.8 * self._mix.get(r, 0.0) + 0.2 * part.get(r, 0.0) for r in {*self._mix, *part}}
         if used < expected and used > self.full * pods * costs.pod_cores:
             return              # full pods can't show a higher cost, and this isn't a sign of a lower one
         for r in part:
@@ -374,6 +386,40 @@ class LaunchPlan:
 
 
 @dataclass
+class Guesses:
+    """Where the crowd will be when a new pod is ready: a weighted average of a few simple guesses, none of which needs history.
+
+    It stays as it is; it goes on rising or falling for a little (4 s) or longer (10 s); it goes back to the average of the last minute; or half way
+    back. All start equal. Each guess is checked once its time has come, and loses weight for what it missed over the last two minutes
+    (the exponentially weighted average of experts, a standard method).
+    """
+
+    average_seconds: float = 60.0
+    memory_seconds: float = 120.0
+    strict: float = 20.0            # how quickly a guess that misses loses its weight
+    _past: list[tuple[float, float]] = field(default_factory=list, init=False)          # (seconds, crowd)
+    _missed: list[float] = field(default_factory=lambda: [0.0] * 5, init=False)
+    _waiting: list[tuple[float, list[float]]] = field(default_factory=list, init=False)
+    _clock: float = field(default=0.0, init=False)
+
+    def soon(self, seconds: float, crowd: float, slope: float, lead: float, most: float) -> float:
+        self._clock += seconds
+        while self._waiting and self._waiting[0][0] <= self._clock + 1e-6:
+            _, said = self._waiting.pop(0)
+            keep = math.exp(-seconds / self.memory_seconds)
+            self._missed = [m * keep + abs(g - crowd) / max(most, 1e-9) for m, g in zip(self._missed, said)]
+        self._past.append((self._clock, crowd))
+        self._past = [x for x in self._past if x[0] > self._clock - self.average_seconds + 1e-6]
+        # Seconds before the first reading count as empty, as they were.
+        average = sum(v for _, v in self._past) * seconds / self.average_seconds
+        said = [crowd, *(max(0.0, crowd + slope * d * (1 - math.exp(-lead / d))) for d in (4.0, 10.0)), average, (crowd + average) / 2]
+        self._waiting.append((self._clock + lead, said))
+        least = min(self._missed)
+        weight = [math.exp(-self.strict * (m - least)) for m in self._missed]
+        return sum(w * g for w, g in zip(weight, said)) / sum(weight)
+
+
+@dataclass
 class Crowd:
     """Read demand and its trend from everything users ask for, not from each kind of request alone.
 
@@ -390,6 +436,8 @@ class Crowd:
     damping_seconds: float = 10.0
     _seen: dict[str, float] = field(default_factory=dict, init=False)
     _last: float | None = field(default=None, init=False)
+    weigh: bool = False             # instead of one trend: several simple guesses, each trusted by how little it missed so far (Guesses)
+    guesses: Guesses | None = field(default=None, init=False)
     soon: float = field(default=0.0, init=False)        # the forecast before it is limited to the busiest moment expected
 
     def read(self, seconds: float, rates: dict[str, float], lead: float) -> tuple[dict[str, float], float]:
@@ -405,8 +453,12 @@ class Crowd:
             out[r] = weight * v + (1 - weight) * usual
         slope = (crowd - self._last) / seconds if self._last is not None else 0.0
         self._last = crowd
-        self.soon = soon = max(0.0, crowd + slope * self.damping_seconds * (1 - math.exp(-lead / self.damping_seconds)))
-        return out, max(1.0, min(soon, max(crowd, most)) / crowd) if crowd > 0 else 1.0
+        soon = max(0.0, crowd + slope * self.damping_seconds * (1 - math.exp(-lead / self.damping_seconds)))
+        if self.weigh:
+            self.guesses = self.guesses or Guesses()
+            soon = self.guesses.soon(seconds, crowd, slope, lead, most)
+        self.soon = soon
+        return out, max(0.0 if self.weigh else 1.0, min(soon, max(crowd, most)) / crowd) if crowd > 0 else 1.0
 
 
 @dataclass
@@ -448,12 +500,13 @@ class TopUp:
     most: float = 2.0       # a pod never gets more than this, even if it could use it (RouteCosts.top_up)
     step: float = 0.1
     drain_seconds: float = 2.0      # clear unanswered work in this time
+    hurry: float = 0.0              # instead: in this share of the time users accept (RouteCosts.patience). 0: off
     keep_seconds: float = 5.0       # give CPU back only after this long without needing it, so that it isn't changed every second
     _asked: list[tuple[float, float]] = field(default_factory=list, init=False)
 
     def size(self, now: float, asked: float, waiting: float, ready: int, costs: RouteCosts) -> float:
         """asked: cores to serve what arrives. waiting: core-seconds of unanswered work."""
-        need = (asked + waiting / self.drain_seconds) / (max(1, ready) * costs.pod_cores)
+        need = (asked + waiting / (self.hurry * costs.patience if self.hurry else self.drain_seconds)) / (max(1, ready) * costs.pod_cores)
         times = max(1.0, min(self.most, costs.top_up, math.ceil(need / self.step - 1e-9) * self.step))
         self._asked = [(t, x) for t, x in self._asked if now - t < self.keep_seconds] + [(now, times)]
         return max(x for _, x in self._asked)
@@ -484,6 +537,7 @@ class DayZeroPolicy:
     crowd: Crowd | None = None
     outgrow: float | None = None    # when more users come than expected, expect this share more than are here (None: keep to what was expected)
     top_up: TopUp | None = None
+    lean: bool = False              # a crowd expected to shrink needs fewer pods already, if more CPU can carry the running ones until then
     misses: Misses | None = None    # learn the plan's spare room from the forecast's own misses, instead of LaunchPlan.rise
     busiest: dict[str, float] | None = None     # price every request as slow as at this moment (None: as measured for the pods there are)
     startup_seconds: float = field(init=False)
@@ -532,14 +586,16 @@ class DayZeroPolicy:
         """One forecast, seeded before launch and corrected by live traffic (docs/NOVELTY.md). Before launch: expected users, their usual requests, what
         each costs and the start-up time. From live traffic: more users, the real mix, and how far the forecast is usually off.
         `top_up` is a borrowed helper: with it running pods can get more CPU for a moment, so the forecast keeps less room and pods go sooner.
+        When work is waiting, it clears it in half the time users accept (docs/STRESS_AND_CLUMPS.md).
         It multiplies only pods that are there, so then the number of pods to launch with is also the fewest ever kept.
         `trust`: plan for this share of the expected users. Too few planned costs little, because the plan grows as soon as more come; too many
         costs CPU for as long as the service runs."""
         peak_rates = {r: v * trust for r, v in peak_rates.items()}
-        misses = settings.pop("misses", Misses(times=2.0 if top_up else 3.5))
+        misses = settings.pop("misses", Misses(times=2.5 if top_up else 3.5))
         launch = misses.times * misses.first * math.sqrt((costs.startup_seconds + cls.interval_seconds) / 20.0) if top_up and misses else 0.0
         policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=launch, rise=0.0), "misses": misses, "busiest": peak_rates,
-                                                   "crowd": Crowd(peak_rates, damping_seconds=4.0), "outgrow": 0.1, "top_up": TopUp() if top_up else None,
+                                                   "crowd": Crowd(peak_rates, damping_seconds=4.0, weigh=True), "outgrow": 0.1, "lean": True,
+                                                   "top_up": TopUp(hurry=0.5) if top_up else None,
                                                    **settings})
         policy.limits.hold_seconds = 20.0 if top_up else 30.0
         return policy
@@ -549,7 +605,7 @@ class DayZeroPolicy:
         if not self.top_up:
             return 1.0
         slower = self.costs.factor(ready)       # the same request takes more CPU when more pods are running
-        return self.top_up.size(now, self.prices.demand(rates) * self._growth * slower, self.prices.demand(waiting) * slower, ready, self.costs)
+        return self.top_up.size(now, self.prices.demand(rates) * max(1.0, self._growth) * slower, self.prices.demand(waiting) * slower, ready, self.costs)
 
     @property
     def most_cores(self) -> float:
@@ -634,8 +690,9 @@ class DayZeroPolicy:
         memory = self.costs.pods_for_memory(rates, self.memory_fill)
         # Growth needs no spare room on top: it is for the seconds until new pods are ready, like the plan.
         planned = plan.pods({r: v * growth for r, v in rates.items()}, lead, self.prices, self.limits.n_max) if plan else 0.0
-        need = self.combine(self._need(demand), memory)
-        soon = need if expected == demand else self.combine(self._need(expected), memory * expected / demand)
+        ease = max(min(1.0, growth), 1 / max(1.0, self.most_cores / self.costs.pod_cores)) if self.lean else 1.0
+        need = self.combine(self._need(demand * ease), memory)
+        soon = need if expected == demand else self.combine(self._need(expected * ease), memory * expected / demand)
         more = max(min(current + 1, self.limits.n_max) if drowning else 0, min(self.limits.n_max, math.ceil(planned - 1e-9)))
         if self.forecast_expires:
             pods = max(self.limits.settle(now, need, current, more), self._ahead(now, soon, expected > demand, current))

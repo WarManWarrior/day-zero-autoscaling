@@ -22,7 +22,7 @@ from tune import study
 sys.path.insert(0, str(study.KIT))
 import traces  # noqa: E402
 
-ARMS = {"seeded": [2.0], "seeded_alone": [3.5], "hpa_rate": [0.85], "hpa_cpu": [0.50], "prophet": [0.50], "hpa_rate_topup": [0.85]}      # chosen in the trials
+ARMS = {"seeded": [2.5], "seeded_alone": [3.5], "hpa_rate": [0.85], "hpa_cpu": [0.50], "prophet": [0.50], "hpa_rate_topup": [0.85]}      # chosen in the trials
 COMPETITORS = "hpa_rate", "hpa_cpu", "prophet"          # what people can use today
 PATTERNS, ROUNDS = [11, 12, 13, 14, 15], [study.HERE / f"judged/round-{n}" for n in (1, 2, 3)]
 DAYS, MINUTES, WITH_CALLS = 14, 10, 5
@@ -63,7 +63,11 @@ def web_calls(path):
 def traffic(place):
     chosen = launches(web_calls(place / f"invocations_per_function_md.anon.d{d:02d}.csv") for d in range(1, DAYS + 1))
     print(f"{len(chosen)} new apps; the first {len(PATTERNS)} are used")
-    for p, (app, first, shape) in zip(PATTERNS, chosen):
+    save(zip(PATTERNS, chosen))
+
+
+def save(rows):
+    for p, (app, first, shape) in rows:
         out = study.HERE / f"patterns/launch-{p}.json"
         out.write_text(json.dumps({"trace": "Azure Functions 2019", "app": app[:8], "first_call_minute": first, "calls_per_minute": shape,
                                    "knots": traces.knots(shape, study.USERS, 60)}) + "\n")

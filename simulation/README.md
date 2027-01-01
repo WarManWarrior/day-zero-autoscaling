@@ -12,6 +12,9 @@ from `pilot/controllers/day_zero.py`; the cluster, the ordinary autoscaler and m
 | `simulate.py last` | The method with more CPU for running pods: rule and outcome in [METHOD_SEARCH.md](../docs/METHOD_SEARCH.md). `plot_last.py` draws it |
 | `simulate.py next`, `simulate.py final` | The forecast seeded before launch, without and with the CPU top-up: rules and outcomes in [NOVELTY.md](../docs/NOVELTY.md). `plot_last.py final` draws the second |
 | `simulate.py slowdown` | The same with less work per pod, 80% of the expected users and users who wait: rule and outcome in [SLOWDOWN.md](../docs/SLOWDOWN.md). `plot_slowdown.py` draws it |
+| `improve.py test`, `clumps.py`, `launches.py` | Live machine stress, a quicker boost and a new forecast; the shop's requests replayed one by one; the traffic. Rule and outcome in [STRESS_AND_CLUMPS.md](../docs/STRESS_AND_CLUMPS.md). `plot_stress.py` draws it |
+
+The tests before `improve.py` ran the method as it was at the commits they name. It has changed since, so running them again gives other numbers.
 | `simulate.py learning` | Not simulated: cost learning tested on CPU readings from the pilot's 25 real first launches |
 
 **What it leaves out.** Services don't wait for each other, and only `slowdown` has pods that slow each other down and users who wait for replies. Costs are known exactly, every pod takes the same time to

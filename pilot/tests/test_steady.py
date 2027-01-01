@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "controllers"))
-from day_zero import CostLearner, Crowd, DayZeroPolicy, FullPods, LaunchPlan, Misses, TopUp, ReplicaLimits, RouteCosts, megabytes, parse_answered
+from day_zero import CostLearner, Crowd, Guesses, DayZeroPolicy, FullPods, LaunchPlan, Misses, TopUp, ReplicaLimits, RouteCosts, megabytes, parse_answered
 
 COSTS = RouteCosts({"a": 0.01, "b": 0.05}, pod_cores=0.5, startup_seconds=10)
 
@@ -220,7 +220,7 @@ def test_the_room_is_learned_from_the_forecasts_own_misses():
 def test_with_the_top_up_never_fewer_pods_than_at_launch():
     policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 55, top_up=2.0), {"a": 100})
     pods = [policy.decide(5.0 * i, {"a": 5}, 3)["pods"] for i in range(60)]
-    assert pods[0] == pods[-1] == 3 and policy.top_up is not None
+    assert pods[-1] == policy.decide(300, {"a": 0}, 3)["pods"] == 3 and min(pods) == 3 and policy.top_up is not None
     plain = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 15), {"a": 100}, top_up=False)
     assert [plain.decide(5.0 * i, {"a": 5}, 3)["pods"] for i in range(60)][-1] < 3
 
@@ -261,3 +261,51 @@ def test_with_a_top_up_only_a_pod_at_its_largest_size_is_full():
         relief.observe(0, pods, 1, ("t0", {"p": 0.0}), policy.most_cores)
         return relief.observe(20, pods, 1, ("t1", {"p": use}), policy.most_cores)
     assert not full(0.1) and full(0.15)
+
+
+def test_guesses_trust_what_missed_least():
+    def last(crowds):
+        guesses, before = Guesses(), crowds[0]
+        for c in crowds:
+            soon, before = guesses.soon(5.0, c, (c - before) / 5.0, 20.0, 100.0), c
+        return guesses, soon
+    steady, soon = last([60.0] * 40)
+    assert soon == pytest.approx(60, abs=1)
+    swinging, soon = last([20.0, 20, 20, 20, 90, 90, 90, 90] * 8)
+    weight = [-m for m in swinging._missed]
+    assert weight.index(max(weight)) >= 3 and 40 < soon < 75            # back towards the last minute's average, not on along the trend
+    assert last([0.0] * 5)[1] == 0
+
+
+def test_a_crowd_expected_to_shrink_needs_fewer_pods_only_with_a_top_up():
+    def pods(top_up, lean=True):
+        policy = DayZeroPolicy.seeded(RouteCosts({"a": 0.01}, 0.1, 15, top_up=2.0), {"a": 100}, top_up=top_up, lean=lean)
+        policy.limits.hold_seconds = 0
+        return [policy.decide(5.0 * i, {"a": r}, 1)["pods"] for i, r in enumerate([5, 5, 5, 5, 78] * 12)][-1]
+    assert pods(True) < pods(True, lean=False) and pods(False) == pods(False, lean=False)
+
+
+def test_waiting_work_is_cleared_in_a_share_of_what_users_accept():
+    costs = RouteCosts({"a": 0.01}, 0.5, 15, top_up=2.0)
+    slow = RouteCosts({"a": 0.4}, 0.5, 15, top_up=2.0)
+    assert costs.patience == 1 and slow.patience == pytest.approx(2.0)
+    assert TopUp().size(0, 0.5, 0.25, 1, costs) == pytest.approx(1.3)           # in 2 s
+    assert TopUp(hurry=0.5).size(0, 0.5, 0.25, 1, costs) == pytest.approx(2.0)  # in half a second
+    assert TopUp(hurry=0.5).size(0, 0.5, 0.25, 1, slow) == pytest.approx(1.5)   # in one: its users accept two
+
+
+def test_learning_as_a_whole_ignores_noise_but_not_a_wrong_cost():
+    def learned(true, **how):
+        rng, learner, costs = random.Random(3), CostLearner(**how), RouteCosts({"a": 0.01, "b": 0.02}, 1.0, 15)
+        for _ in range(60):
+            rates = {"a": rng.uniform(10, 60), "b": rng.uniform(5, 30)}
+            learner.learn(rates, sum(rates[r] * c for r, c in true.items()) * rng.gauss(1, 0.1), 3, costs)
+        return learner.apply(costs).demand({"a": 35, "b": 17})
+    right, usual = {"a": 0.01, "b": 0.02}, 0.69
+    assert usual - 0.02 < learned(right, whole=True) < learned(right, low=1.0)
+    assert learned({"a": 0.005, "b": 0.01}, whole=True) == pytest.approx(usual, rel=0.05)        # never less than measured, all together
+    assert learned({"a": 0.01, "b": 0.04}, whole=True) == pytest.approx(1.03, rel=0.08)
+    fresh = CostLearner(whole=True)
+    fresh.learn({"a": 50}, 0.9, 3, RouteCosts({"a": 0.01}, 1.0, 15))
+    fresh.forget()
+    assert fresh.apply(RouteCosts({"a": 0.01}, 1.0, 15)).cpu_seconds == {"a": 0.01}
