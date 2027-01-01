@@ -10,12 +10,16 @@ Two earlier judged tests failed and stay in the record: the [pilot](RESULTS.md),
 | Autoscaler | Setting | Role |
 | --- | --- | --- |
 | Ours, `seeded` ([method](NOVELTY.md)) | spare room of 2 times the average miss, plans for 80% of 600 users | under test |
+| Ours without the borrowed CPU top-up, `seeded_alone` | spare room of 3.5 times the average miss, as in simulation. Never tuned on a cluster | not judged for the verdict. Shows what our own part does |
 | Kubernetes by request rate, `hpa_rate` | 85% | competitor |
 | Kubernetes by CPU, `hpa_cpu` | 50% | competitor |
 | Prophet | 50% | competitor |
-| Kubernetes by request rate with our launch pods and CPU top-up, `hpa_rate_topup` | 85% | not a competitor, because nobody ships it. Shows whether our autoscaler is needed at all |
+| Kubernetes by request rate with the CPU top-up, sized from our measured request costs, `hpa_rate_topup` | 85% | not a competitor, because nobody ships it. Shows whether our autoscaler is needed at all |
 
-The competitors have their best settings from the [tuning trials](TRIALS.md). Nothing is tuned from here on. Ours and `hpa_rate_topup` are told to expect 600 users and know the mix of requests. The three competitors have no way to use that, so it must be said with every result.
+**Changed on the morning of 1 January, before any run,** because of a mistake found in our practice report: on this shop "our launch pods" are one pod for every service, the same as plain Kubernetes. Even 1,200 users would still give one. So `hpa_rate_topup` differs from `hpa_rate` only by the top-up, and **this test can't show what launch pods are worth**.
+That needs an application whose launch needs more than one pod of a service. `seeded_alone` was added for the same reason. The verdict, its rule and the traffic didn't change, though the traffic's shapes had been seen by then.
+
+The competitors have their best settings from the [tuning trials](TRIALS.md). Nothing is tuned from here on. Our two versions and the top-up in `hpa_rate_topup` are told to expect 600 users and know the mix of requests. The three competitors have no way to use that, so it must be said with every result.
 
 ## Traffic
 From another public trace, [Azure Functions 2019](https://github.com/Azure/AzurePublicDataset/blob/master/AzureFunctionsDataset2019.md) (Shahrad et al., USENIX ATC 2020, CC-BY). Every new app with enough calls in the 2021 trace has been used for tuning, simulation or judging. Nothing in this project has used the 2019 one.
@@ -40,9 +44,9 @@ The rule, fixed before downloading (`launches()` in `shop/study/judged.py`):
 This trace counts by the minute and the 2021 one was cut into 30 s, so these rushes will look smoother. That is easier for every autoscaler and may shrink our lead.
 
 ## Runs
-Five autoscalers, five patterns, three times each: **75 runs, about 15.5 hours**. Each of the three rounds is complete in itself, in a shuffled order fixed in the code. The work can be split over several nights. A repeat has the same traffic and the same random numbers in the load generator, so what differs between repeats is the machine and the autoscaler.
+Six autoscalers, five patterns, three times each: **90 runs, about 18.5 hours**. Each of the three rounds is complete in itself, in a shuffled order fixed in the code. The work can be split over several nights. A repeat has the same traffic and the same random numbers in the load generator, so what differs between repeats is the machine and the autoscaler.
 
-A run is repeated only if it is invalid by the [study's checks](REAL_TRAFFIC.md), never because of its score. If one fails twice, everything stops until the cause is known. There is no verdict before all 75 are done.
+A run is repeated only if it is invalid by the [study's checks](REAL_TRAFFIC.md), never because of its score. If one fails twice, everything stops until the cause is known. There is no verdict before all 90 are done. One practice run of `seeded_alone` on pattern 8 comes first, because that version has never run on a cluster. It only checks that it works.
 
 ## Scoring and success rule
 Poor service and CPU are scored exactly as in [REAL_TRAFFIC.md](REAL_TRAFFIC.md). The three runs of a pattern are averaged first. Against whichever competitor has the lowest average of poor seconds, ours must have:
@@ -52,7 +56,9 @@ Poor service and CPU are scored exactly as in [REAL_TRAFFIC.md](REAL_TRAFFIC.md)
 
 Anything else is a fail, with no extra runs for a near miss. This is the rule the owner confirmed, unchanged.
 
-**Second question, reported either way:** does our autoscaler add something beyond the preparation before launch? Only if it meets the same three conditions against `hpa_rate_topup`. If it doesn't, the paper claims the preparation and not the live forecast. On earlier practice traffic the two were level, so we expect "not shown".
+**Second question, reported either way:** does our autoscaler add something beyond the borrowed top-up? Only if it meets the same three conditions against `hpa_rate_topup`. If it doesn't, the paper doesn't claim that our autoscaler does better than Kubernetes with that top-up. On earlier practice traffic the two were level, so we expect "not shown".
+
+**Third question, reported either way:** does our method meet the same rule without the top-up, against the same competitor? In simulation it didn't, so we expect "no". Its distance to the full version shows how much the top-up is worth to us.
 
 Also reported: every run, each pattern, 95th-percentile reply time, failed requests, comparisons with all three competitors, and the spread between repeats.
 

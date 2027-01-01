@@ -185,5 +185,6 @@ preparation too. That is good for the paper: it makes the preparation useful bey
 - **Which part does what:** our method with a constant room, without request weights, without the top-up.
 
 ## On the shop
-Twelve practice runs on the cluster agree with the picture above: ours 21 s of poor service, Kubernetes with our preparation 24 s, ordinary Kubernetes by request rate 54 s. The lead over Prophet (28 s) was too small for the [pass mark](PRACTICE_RUNS.md). They are practice, not results ([details](../pilot/results/shop-practice-runs/README.md)).
-Twelve more on two other patterns met the mark against Prophet and Kubernetes by request rate ([details](../pilot/results/shop-prophet-runs/README.md)). Kubernetes with our preparation wasn't among them, so they say nothing about what our forecast adds to the borrowed top-up.
+**Our launch pods aren't tested on the shop:** every service needs only one, as with plain Kubernetes. "Kubernetes with our launch pods and top-up" is there just Kubernetes with the borrowed top-up, sized from our request costs. So nothing measured so far supports the claim that the preparation is the contribution. That rests on simulation.
+Twelve practice runs on the cluster: ours 21 s of poor service, Kubernetes with the top-up 24 s, ordinary Kubernetes by request rate 54 s. The lead over Prophet (28 s) was too small for the [pass mark](PRACTICE_RUNS.md). They are practice, not results ([details](../pilot/results/shop-practice-runs/README.md)).
+Twelve more on two other patterns met the mark against Prophet and Kubernetes by request rate ([details](../pilot/results/shop-prophet-runs/README.md)). Kubernetes with the top-up wasn't among them, so they say nothing about what our forecast adds to the borrowed top-up.

@@ -9,7 +9,7 @@
 | Autoscaler | Poor service in each run (s) | Mean (s) | CPU (core-seconds) |
 | --- | --- | --- | --- |
 | Ours, seeded forecast | 35, 15, 20, 15 | 21 | 3,835 |
-| Kubernetes by request rate, with our launch pods and CPU top-up | 30, 30, 10, 25 | 24 | 4,042 |
+| Kubernetes by request rate, with the CPU top-up | 30, 30, 10, 25 | 24 | 4,042 |
 | Kubernetes by request rate | 25, 60, 65, 65 | 54 | 3,618 |
 | Prophet at 50%, two runs from the [night before](../shop-tuning-trials/README.md) | 10, 45 | 28 | 4,000 |
 
@@ -22,7 +22,8 @@ The runs are in the order round 1 (patterns 6, 7), round 2 (patterns 6, 7).
 
 ## What it shows
 - **The first seconds of the launch are solved.** On pattern 7, Kubernetes by request rate gave poor service from second 10 to 35. Ours had one poor stretch of 5 s there.
-- **The preparation does most of the work.** Kubernetes with our launch pods and top-up came within 3 s of our method, for 5% more CPU. Four runs can't separate the two.
+- **The borrowed CPU top-up does most of the work.** Kubernetes with it came within 3 s of our method, for 5% more CPU. Four runs can't separate the two.
+  *Corrected on 1 January 2027:* this page first credited "the preparation", meaning our launch pods. On this shop those are one pod for every service, just like plain Kubernetes (`minReplicas` is 1 in every `hpa.json`). The top-up is the only thing that differs between the two Kubernetes rows. Our part in it is the measured request costs that tell it how much CPU to give.
 - **What is left is mostly sign-ins.** In our runs, 12 of the 17 poor stretches of 5 s were slow sign-ins, most of them in the rush after second 485. A stretch counts as poor from two slow requests on, so this is close to the smallest amount the measure can see. That leaves little room for a lead of 30% and 10 s over
   a competitor that has 28 s itself.
 - **The comparison with Prophet is weak.** It rests on two runs from another night, 10 s and 45 s. The same setting of Kubernetes by request rate gave 25 s and 65 s on one pattern in one evening.

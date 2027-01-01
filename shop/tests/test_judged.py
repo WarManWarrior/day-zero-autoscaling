@@ -27,11 +27,11 @@ def test_traffic_rule():
 def test_order_is_fixed_and_every_round_is_complete():
     rounds = [judged.jobs(n) for n in range(3)]
     assert rounds == [judged.jobs(n) for n in range(3)] and rounds[0] != rounds[1] != rounds[2]
-    assert all(len(r) == len(set(r)) == 25 for r in rounds)
+    assert all(len(r) == len(set(r)) == 30 for r in rounds)
 
 
 def data(**poor):
-    base = {"seeded": 10, "hpa_rate": 40, "hpa_cpu": 60, "prophet": 45, "hpa_rate_topup": 12}
+    base = {"seeded": 10, "hpa_rate": 40, "hpa_cpu": 60, "prophet": 45, "seeded_alone": 30, "hpa_rate_topup": 12}
     cpu = {"seeded": 3300}
     return {a: {p: [(poor.get(a, [v] * 5)[i], poor.get("cpu", cpu).get(a, 3000))] * 3 for i, p in enumerate(judged.PATTERNS)} for a, v in base.items()}
 
@@ -67,8 +67,8 @@ def test_runs_stop_and_go_on_and_no_verdict_before_the_end(tmp_path, monkeypatch
             (out / "INVALID").write_text("test")
     monkeypatch.setattr(judged.study, "one_run", one_run)
     assert not judged.run(math.inf) and len(ran) == 30
-    with pytest.raises(SystemExit, match="45 runs"):
+    with pytest.raises(SystemExit, match="60 runs"):
         judged.judge()
     (tmp_path / "STOP").unlink()
-    assert judged.run(math.inf) and len(ran) == 76      # one was invalid and repeated
+    assert judged.run(math.inf) and len(ran) == 91      # one was invalid and repeated
     assert json.loads((ran[-1] / "done").read_text())[2] in judged.PATTERNS
