@@ -7,6 +7,9 @@ This page says what was removed, what replaced it, what published work already d
 *Kubernetes with our launch pods and top-up* shrinks from 73% to between 86% and 6%, and that combination wins when pods take 40 s to start. So the contribution is **what is worked out before launch**. The live forecast adds to it only in some conditions.
 The settings also changed: 2 times the average miss instead of 2.2, 80% of the expected users, less work per pod as pods are added, and an alarm for full pods.
 
+**Changed again on 1 January** ([STRESS_AND_CLUMPS.md](STRESS_AND_CLUMPS.md)): the trend became a weighted average of five simple guesses, spare room is 2.5 times the average miss, and waiting requests get CPU sooner. Weighting guesses by their errors is a standard method, credited and not claimed. Live machine stress was tried and left out. The claim below doesn't change:
+against a fixed share of spare room the forecast saves 7 to 10% of late time in simulation, still under the 10% we asked for.
+
 ## What was wrong
 The method before this one ([METHOD_SEARCH.md](METHOD_SEARCH.md), `DayZeroPolicy.elastic`) passed its simulated test because running pods got more CPU during a rush. That idea is published (Themis, Autothrottle), and ordinary
 Kubernetes with our launch plan and that top-up did about as well as our autoscaler. So the gain wasn't ours. The first step was to take the CPU top-up out and

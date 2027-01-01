@@ -16,8 +16,9 @@ Both use the pilot's code from pilot/controllers. What differs from the pilot:
 - elastic: planned, but running pods get more CPU during a rush, and more users than expected are no surprise (docs/METHOD_SEARCH.md). Needs --peak-rates
   too, and `top_up` in the costs file: how many times its usual CPU a pod can use. Not yet run on a cluster.
 - seeded: one forecast, seeded before launch and corrected by live traffic, with elastic's top-up as a helper (docs/NOVELTY.md), one more pod when all pods are
-  full, and costs that rise with the number of pods if the costs file has `cpu_factor` (docs/SLOWDOWN.md). The newest method. Needs the same
-  as elastic. Not yet run on a cluster.
+  full, and costs that rise with the number of pods if the costs file has `cpu_factor` (docs/SLOWDOWN.md). Since 1 January 2027 waiting work
+  gets CPU sooner and the forecast is a weighted average of simple guesses (docs/STRESS_AND_CLUMPS.md; these changes not yet run on a cluster). The newest method. Needs the same
+  as elastic.
 - seeded_alone: seeded without the borrowed top-up. Keeps more room instead (3.5 times its average miss, from simulation, never tuned on a cluster).
 - top_up_only: gives running pods more CPU, by the same rule but without its forecast, and never changes their number. For an ordinary autoscaler beside it.
 - prophet: this service's CPU use, and its own CPU limit.
@@ -32,7 +33,7 @@ import threading
 import time
 from pathlib import Path
 
-from day_zero import CostLearner, DayZeroController, DayZeroPolicy, FullPods, LaunchPlan, Misses, ReplicaLimits, RouteCosts, cores
+from day_zero import CostLearner, DayZeroController, DayZeroPolicy, FullPods, LaunchPlan, Misses, ReplicaLimits, RouteCosts, TopUp, cores
 from prophet_scaler import POD_CORES, ProphetPolicy
 
 INTERVAL = 5.0
@@ -63,11 +64,12 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
     elif arm in ("elastic", "top_up_only"):
         peak = json.loads(a.peak_rates.read_text())
         plan = {"plan": LaunchPlan({r: v * 0.8 for r, v in peak.items()}, share=a.target, rise=0.002)} if a.target and arm == "elastic" else {}
-        policy = DayZeroPolicy.elastic(loaded, peak, limits=limits, learner=CostLearner(low=1.0) if arm == "elastic" else None, **plan)
+        policy = DayZeroPolicy.elastic(loaded, peak, limits=limits, learner=CostLearner(low=1.0) if arm == "elastic" else None,
+                                       **plan, **({"top_up": TopUp(hurry=0.5)} if arm == "top_up_only" else {}))
     elif arm in ("seeded", "seeded_alone"):
         misses = {"misses": Misses(times=a.target)} if a.target else {}
         policy = DayZeroPolicy.seeded(loaded, json.loads(a.peak_rates.read_text()), top_up=arm == "seeded", limits=limits,
-                                      learner=CostLearner(low=1.0), relief=FullPods(), **misses)
+                                      learner=CostLearner(whole=True), relief=FullPods(), **misses)
     elif arm in STEADY:
         relief = arm.startswith("relief")
         policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(low=1.0) if relief else CostLearner(),

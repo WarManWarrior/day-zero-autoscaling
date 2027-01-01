@@ -31,6 +31,7 @@ if __name__ == "__main__":
     rows = [r for r in rows[len(judged.PATTERNS):]][:BUSY + OTHER]
     used = {json.loads((ROOT / f"shop/study/patterns/launch-{p}.json").read_text())["app"] for p in judged.PATTERNS}
     assert not used & {r[0][:8] for r in rows}
+    judged.save(zip(judged.tune.AGAIN_PATTERNS, rows))          # the two busiest of them are also the next practice traffic (docs/PRACTICE_AGAIN.md)
     rng = random.Random(20270101)
     (ROOT / "simulation/launches.json").write_text(json.dumps([{"set": "busy apps" if i < BUSY else "other apps", "app": app[:8], "start": first, "calls": sum(shape),
                                                                 "bins": bins(shape, rng)} for i, (app, first, shape) in enumerate(rows)]))

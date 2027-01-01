@@ -29,6 +29,8 @@ PLAN = {"seeded": [2.0], "hpa_rate_topup": [0.85], "hpa_rate": [0.85]}       # t
 PLAN_ROUNDS = [HERE / f"trials/seeded-{n}" for n in (1, 2)]     # is how many times its average miss the forecast keeps free
 BESIDE = {"seeded": [2.0], "prophet": [0.50], "hpa_rate": [0.85]}            # `run --beside-prophet`, docs/PRACTICE_PROPHET.md, twice each on new patterns
 BESIDE_PATTERNS, BESIDE_ROUNDS = [8, 9], [HERE / f"trials/prophet-{n}" for n in (1, 2)]
+AGAIN = {"seeded": [2.5], "prophet": [0.50], "hpa_rate": [0.85]}             # `run --again`, docs/PRACTICE_AGAIN.md: the method as changed on 1 January
+AGAIN_PATTERNS, AGAIN_ROUNDS = [16, 17], [HERE / f"trials/again-{n}" for n in (1, 2)]
 REFERENCE = ("ours", 0.75)                              # the method before the CPU fix, exactly as judged. Shown, never tuned
 MAX_CPU, TIE = 1.35, 5                                  # the pilot's tuning rule (campaign.choose)
 RUN_SECONDS = 15 * 60                                   # a run takes about 13 minutes
@@ -145,6 +147,10 @@ def put_away(out, why):
     shutil.move(out, keep)
 
 
+def again_jobs(n):
+    return added_jobs(AGAIN, 20270105 + n, AGAIN_PATTERNS)
+
+
 def beside_jobs(n):
     return added_jobs(BESIDE, 20270103 + n, BESIDE_PATTERNS)
 
@@ -197,6 +203,7 @@ def main():
     ap.add_argument("--until", type=datetime.fromisoformat, help="with the time zone, for example 2026-12-31T07:15+05:30")
     ap.add_argument("--added", action="store_true", help="the runs added later (docs/TRIALS.md), not the first plan's")
     ap.add_argument("--plan", action="store_true", help="the practice runs in docs/PRACTICE_RUNS.md")
+    ap.add_argument("--again", action="store_true", help="the practice runs in docs/PRACTICE_AGAIN.md")
     ap.add_argument("--beside-prophet", action="store_true", help="the practice runs in docs/PRACTICE_PROPHET.md")
     a = ap.parse_args()
     if a.what == "run":
@@ -207,7 +214,7 @@ def main():
             STOP.parent.mkdir(parents=True, exist_ok=True)
             STOP.unlink(missing_ok=True)                # here and not in each round, or a stop asked for between rounds would be lost
             until = a.until.timestamp() if a.until else math.inf
-            raise SystemExit(0 if (run_plan(until) if a.plan else run_plan(until, BESIDE_ROUNDS, beside_jobs) if a.beside_prophet else run(until, added_jobs() if a.added else None)) else 3)     # 3: stopped, more to do
+            raise SystemExit(0 if (run_plan(until) if a.plan else run_plan(until, BESIDE_ROUNDS, beside_jobs) if a.beside_prophet else run_plan(until, AGAIN_ROUNDS, again_jobs) if a.again else run(until, added_jobs() if a.added else None)) else 3)     # 3: stopped, more to do
     elif a.what == "stop":
         STOP.touch()
     elif a.what == "report":

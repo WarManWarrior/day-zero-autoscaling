@@ -28,6 +28,8 @@ top-up it failed its test, with it it passed on all six sets. A [third test](SLO
 rule when pods start slowly; Kubernetes given our launch pods and top-up is level or better when the whole machine slows down or pods take 40 s to start; and the request weights save only about 2% CPU. So in simulation the contribution is the preparation before launch. On the shop our launch pods are one per service, the same as plain Kubernetes, so the cluster hasn't tested that; there the borrowed top-up does most of the work.
 Twelve practice runs on the shop followed ([outcome](../pilot/results/shop-practice-runs/README.md), [plan](PRACTICE_RUNS.md)): 21 s of poor service against 54 s for Kubernetes by request rate and 28 s for Prophet, so the pass mark was missed. Twelve more [beside Prophet](PRACTICE_PROPHET.md) on new patterns met it: no poor service against 41 s for Prophet and 36 s for Kubernetes by request rate, with 6% less and 6% more CPU ([outcome](../pilot/results/shop-prophet-runs/README.md)). They don't show how much of that is the borrowed CPU top-up. Next: the [judged runs](JUDGED_SHOP.md) (`shop/study/judged.py`), when the owner gives a start time. [`LITERATURE_SEARCH.md`](LITERATURE_SEARCH.md) has the systematic search. Older versions (`planned`, `elastic`) stay in the code, unused.
 
+**Changed on 1 January 2027, simulated only** ([STRESS_AND_CLUMPS.md](STRESS_AND_CLUMPS.md)): waiting requests get CPU sooner, the trend became a weighted average of simple guesses, spare room is 2.5 times the average miss, and cost learning no longer adds up noise. Live machine stress was tried and left out. So the next step is [new practice runs](PRACTICE_AGAIN.md), not yet the judged ones. Ask the owner before either.
+
 ## Where things are
 | Path | Contents |
 | --- | --- |
@@ -46,6 +48,7 @@ Twelve practice runs on the shop followed ([outcome](../pilot/results/shop-pract
 | `docs/CPU_FIX.md`, `simulation/` | The changes of 30 December and the simulation that chose their settings. Not evidence |
 | `docs/NOVELTY.md`, `docs/LITERATURE_SEARCH.md` | What is new, what may be claimed, and the search behind it |
 | `docs/SLOWDOWN.md` | The newest version of the method: what was questioned, what changed, its simulated test |
+| `docs/STRESS_AND_CLUMPS.md`, `docs/PRACTICE_AGAIN.md` | The changes of 1 January with their simulated test, and the practice runs they need |
 | `docs/PRACTICE_RUNS.md`, `shop/study/capacity.py` | Laptop session of 31 December: plan, pass mark and the measuring program |
 | `docs/SECOND_APP.md`, `second-app/` | The second application, Train Ticket: why, whether it fits, and a script to try it |
 | `prior/` | Earlier simulations. Not evidence |

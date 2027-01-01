@@ -9,7 +9,7 @@ Two earlier judged tests failed and stay in the record: the [pilot](RESULTS.md),
 ## Autoscalers
 | Autoscaler | Setting | Role |
 | --- | --- | --- |
-| Ours, `seeded` ([method](NOVELTY.md)) | spare room of 2 times the average miss, plans for 80% of 600 users | under test |
+| Ours, `seeded` ([method](NOVELTY.md)) | spare room of 2.5 times the average miss (2 until 1 January), plans for 80% of 600 users | under test |
 | Ours without the borrowed CPU top-up, `seeded_alone` | spare room of 3.5 times the average miss, as in simulation. Never tuned on a cluster | not judged for the verdict. Shows what our own part does |
 | Kubernetes by request rate, `hpa_rate` | 85% | competitor |
 | Kubernetes by CPU, `hpa_cpu` | 50% | competitor |
@@ -18,6 +18,8 @@ Two earlier judged tests failed and stay in the record: the [pilot](RESULTS.md),
 
 **Changed on the morning of 1 January, before any run,** because of a mistake found in our practice report: on this shop "our launch pods" are one pod for every service, the same as plain Kubernetes. Even 1,200 users would still give one. So `hpa_rate_topup` differs from `hpa_rate` only by the top-up, and **this test can't show what launch pods are worth**.
 That needs an application whose launch needs more than one pod of a service. `seeded_alone` was added for the same reason. The verdict, its rule and the traffic didn't change, though the traffic's shapes had been seen by then.
+
+**Our method changed on the afternoon of 1 January, also before any run** ([what and why](STRESS_AND_CLUMPS.md)). The owner asked for it after seeing slow sign-ins in practice. It was chosen in simulation on other traffic, and nothing has touched patterns 11 to 15. The boost in `hpa_rate_topup` got the same change. [New practice runs](PRACTICE_AGAIN.md) come before the judged ones. Verdict, rule, competitors and traffic are as they were.
 
 The competitors have their best settings from the [tuning trials](TRIALS.md). Nothing is tuned from here on. Our two versions and the top-up in `hpa_rate_topup` are told to expect 600 users and know the mix of requests. The three competitors have no way to use that, so it must be said with every result.
 

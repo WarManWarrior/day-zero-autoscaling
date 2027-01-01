@@ -586,14 +586,16 @@ class DayZeroPolicy:
         """One forecast, seeded before launch and corrected by live traffic (docs/NOVELTY.md). Before launch: expected users, their usual requests, what
         each costs and the start-up time. From live traffic: more users, the real mix, and how far the forecast is usually off.
         `top_up` is a borrowed helper: with it running pods can get more CPU for a moment, so the forecast keeps less room and pods go sooner.
+        When work is waiting, it clears it in half the time users accept (docs/STRESS_AND_CLUMPS.md).
         It multiplies only pods that are there, so then the number of pods to launch with is also the fewest ever kept.
         `trust`: plan for this share of the expected users. Too few planned costs little, because the plan grows as soon as more come; too many
         costs CPU for as long as the service runs."""
         peak_rates = {r: v * trust for r, v in peak_rates.items()}
-        misses = settings.pop("misses", Misses(times=2.0 if top_up else 3.5))
+        misses = settings.pop("misses", Misses(times=2.5 if top_up else 3.5))
         launch = misses.times * misses.first * math.sqrt((costs.startup_seconds + cls.interval_seconds) / 20.0) if top_up and misses else 0.0
         policy = cls.planned(costs, peak_rates, **{"plan": LaunchPlan(peak_rates, share=launch, rise=0.0), "misses": misses, "busiest": peak_rates,
-                                                   "crowd": Crowd(peak_rates, damping_seconds=4.0), "outgrow": 0.1, "top_up": TopUp() if top_up else None,
+                                                   "crowd": Crowd(peak_rates, damping_seconds=4.0, weigh=True), "outgrow": 0.1, "lean": True,
+                                                   "top_up": TopUp(hurry=0.5) if top_up else None,
                                                    **settings})
         policy.limits.hold_seconds = 20.0 if top_up else 30.0
         return policy

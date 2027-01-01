@@ -120,6 +120,15 @@ def test_scores_can_read_the_repeats(place, tmp_path):
     assert tune.scores() == {} and list(tune.scores(tmp_path / "again")) == [("ours", 0.75)]
 
 
+def test_practice_after_the_change_has_its_own_patterns():
+    jobs = [tune.again_jobs(n) for n in (0, 1)]
+    assert jobs == [tune.again_jobs(n) for n in (0, 1)] and jobs[0] != jobs[1]
+    for round_ in jobs:
+        assert sorted(round_) == sorted((a, v[0], p) for a, v in tune.AGAIN.items() for p in (16, 17))
+    apps = [json.loads((tune.HERE / f"patterns/launch-{p}.json").read_text())["app"] for p in range(11, 18)]
+    assert len(set(apps)) == 7                          # none of the judged ones
+
+
 def test_runs_beside_prophet_are_new_patterns_in_a_fixed_order():
     jobs = [tune.beside_jobs(n) for n in (0, 1)]
     assert jobs == [tune.beside_jobs(n) for n in (0, 1)] and jobs[0] != jobs[1]
