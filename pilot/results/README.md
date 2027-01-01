@@ -9,7 +9,7 @@ Built from the raw data by `summarise.py`. Open a number to see that run's page 
 - **p95 latency:** 95% of requests were answered faster than this. **-** means the measure doesn't apply to that run.
 - The overall verdict comes from `python3 judge.py runs`. For a spreadsheet, open `runs.csv`.
 
-The first launch on the 12-service shop with real traffic patterns has [its own page](real-traffic-shop/README.md). The [tuning trials on the shop](shop-tuning-trials/README.md), the [practice runs of the newest method](shop-practice-runs/README.md), the [practice runs beside Prophet](shop-prophet-runs/README.md)
+The first launch on the 12-service shop with real traffic patterns has [its own page](real-traffic-shop/README.md). The [tuning trials on the shop](shop-tuning-trials/README.md), the [practice runs of the newest method](shop-practice-runs/README.md), the [practice runs beside Prophet](shop-prophet-runs/README.md), the [practice runs after the change of 1 January](shop-again-runs/README.md)
 and the [memory check of Train Ticket](train-ticket-check/README.md) are practice, not results.
 
 ## Comparison graphs
