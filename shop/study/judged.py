@@ -22,7 +22,7 @@ from tune import study
 sys.path.insert(0, str(study.KIT))
 import traces  # noqa: E402
 
-ARMS = {"seeded": [2.0], "hpa_rate": [0.85], "hpa_cpu": [0.50], "prophet": [0.50], "hpa_rate_topup": [0.85]}      # chosen in the trials
+ARMS = {"seeded": [2.0], "seeded_alone": [3.5], "hpa_rate": [0.85], "hpa_cpu": [0.50], "prophet": [0.50], "hpa_rate_topup": [0.85]}      # chosen in the trials
 COMPETITORS = "hpa_rate", "hpa_cpu", "prophet"          # what people can use today
 PATTERNS, ROUNDS = [11, 12, 13, 14, 15], [study.HERE / f"judged/round-{n}" for n in (1, 2, 3)]
 DAYS, MINUTES, WITH_CALLS = 14, 10, 5
@@ -119,11 +119,13 @@ def judge():
     if left:
         raise SystemExit(f"{left} runs are still to be done; no comparison before then")
     mean, best, found = decide(data)
+    alone = decide({**{a: data[a] for a in COMPETITORS}, "seeded": data["seeded_alone"]})[2][best]
     lines = [f"{a:15s} {poor:6.1f} s poor {cpu:7.0f} core-s   " + "  ".join(f"{p}: {[r[0] for r in runs]}" for p, runs in sorted(data[a].items()))
              for a, (poor, cpu) in sorted(mean.items(), key=lambda x: x[1])]
     lines += [f"against {a}: {json.dumps({k: round(v, 3) for k, v in d.items()})}" for a, d in found.items()]
     lines += [f"VERDICT, against the best competitor ({best}): {'PASS' if found[best]['met'] else 'FAIL'}",
-              f"Our autoscaler adds something beyond the preparation (against hpa_rate_topup): {'YES' if found['hpa_rate_topup']['met'] else 'NOT SHOWN'}"]
+              f"Our autoscaler adds something beyond the CPU top-up (against hpa_rate_topup): {'YES' if found['hpa_rate_topup']['met'] else 'NOT SHOWN'}",
+              f"Our method without the top-up, against {best}: {'MEETS THE RULE' if alone['met'] else 'DOES NOT MEET THE RULE'} {json.dumps({k: round(v, 3) for k, v in alone.items()})}"]
     print("\n".join(lines))
     (study.HERE / "judged/verdict.txt").write_text("\n".join(lines) + "\n")
 

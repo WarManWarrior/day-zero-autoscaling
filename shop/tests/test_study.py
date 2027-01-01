@@ -192,6 +192,8 @@ def test_seeded_and_the_top_up_beside_kubernetes(monkeypatch, tmp_path):
         scaler.cost_based("seeded", s, c, a, None, None, None)
         assert made["c"].tick == "tick" and made["p"].relief and made["p"].top_up
         least[s] = made["p"].decide(0, dict.fromkeys(c["cpu_seconds"], 0.0), 1)["pods"]
+        scaler.cost_based("seeded_alone", s, c, a, None, None, None)
+        assert made["c"].tick == "tick" and made["p"].relief and made["p"].top_up is None
         scaler.cost_based("top_up_only", s, c, a, None, None, None)
         assert made["c"].tick == "watch" and made["p"].top_up
     assert least == {o["metadata"]["name"]: o["spec"]["minReplicaCount"] for o in study.scalers("hpa_rate_topup", costs)}

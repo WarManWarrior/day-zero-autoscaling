@@ -26,7 +26,7 @@
 - **Zero poor service isn't zero slow requests.** A stretch of 5 s counts as poor when more than 5% and at least two requests of one kind fail or are slow. Two of our runs, both on pattern 8, had 57 and 2 slow requests of about 31,000, and none failed. The slowest request of our four runs took 4.2 s.
 
 ## What it doesn't show
-- **How much is ours and how much is borrowed.** Kubernetes with our launch pods and CPU top-up wasn't run. On patterns 6 and 7 it was [about level with our method](../shop-practice-runs/README.md), and here the top-up was at work in every rush. The judged runs must include it.
+- **How much is ours and how much is borrowed.** Kubernetes with the CPU top-up wasn't run, and neither was ours without it. Our launch pods played no part: they are one for every service here, as with plain Kubernetes. On patterns 6 and 7 it was [about level with our method](../shop-practice-runs/README.md), and here the top-up was at work in every rush. The judged runs include both.
 - **That the method always does this well.** On patterns 6 and 7 it had 15 to 35 s of poor service. These are two patterns, two runs each, on one laptop.
 - **What happens when the estimate is wrong.** Our method was told to expect 600 users, and 600 came. The other two get no such number.
 - **Entirely unseen traffic.** Both shapes had been used in the simulation of 30 December, as the plan says.

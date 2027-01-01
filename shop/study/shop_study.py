@@ -33,7 +33,7 @@ ARMS, PATTERNS, USERS = ["ours", "reactive_costs", "hpa_rate", "hpa_cpu", "proph
 MAX_PODS, WINDOW, BIN = 8, 600, 5
 POOR_SHARE, POOR_LEAST = 0.05, 2                        # five seconds are poor if more than this share of one kind's requests was, and
 KINDS = "light", "login", "heavy"                       # at least two: one slow request among a few photos is chance
-NEEDS_PEAK = "planned", "elastic", "seeded", "top_up_only"         # autoscalers that are told how many users to expect
+NEEDS_PEAK = "planned", "elastic", "seeded", "seeded_alone", "top_up_only"         # autoscalers that are told how many users to expect
 HPA_CPU, HPA_RATE = 0.80, 0.75                          # shares of one pod: the pilot's tuned settings
 NODE, NETWORK = "k3d-pilot-server-0", "k3d-pilot"
 LOAD_CPUS, SCALER_CPUS = os.environ.get("LOAD_CPUS", "10-11"), os.environ.get("SCALER_CPUS", "12-13")      # apart: 12 Prophets are busy
@@ -325,6 +325,7 @@ def one_run(out, arm, pattern, setting=None):
     if arm in ("elastic", "seeded") or arm.endswith("_topup"):
         # A pod of this shop is one Python process, which can't use more than one whole processor.
         costs = {s: {**c, "top_up": min(2.0, 1 / c["pod_cores"])} for s, c in costs.items()}
+    if arm in ("elastic", "seeded", "seeded_alone") or arm.endswith("_topup"):
         if SLOWDOWN.exists():                           # how much more a request costs when more of the shop is running (capacity.py)
             slower = json.loads(SLOWDOWN.read_text())
             costs = {s: {**c, "cpu_factor": slower[s]["cpu_factor"]} for s, c in costs.items()}
