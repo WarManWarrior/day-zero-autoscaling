@@ -132,7 +132,7 @@ releases, feature flags and marketing, predicts how high load will peak from pas
 | CPU cost and mix of requests | not used; it predicts load as one number | measured before release, and weighted |
 | During the launch | hands over to the ordinary autoscaler; learns after each extreme peak | corrected at every reading, every 5 s |
 | Several services | each predicted alone, named as a limitation | each service's demand is worked out from what users ask at the front door; capacity isn't shared |
-| Evidence | none measured: its figures are "projected design targets" | simulation so far; the practice runs come next |
+| Evidence | none measured: its figures are "projected design targets" | simulation, and practice runs on the shop; the judged runs come next |
 
 **What it takes from us:** "capacity is ready before a known launch" and "the autoscaler is launch-aware" can't be claimed as new. Nor can updating a launch forecast from live observations in general, because it does that after each extreme.
 **What stays open:** doing it with no traffic history, from measured request costs and expected users, and correcting it within the launch. It has no measured numbers, so we can't say we are better or worse than it. It also names a weak spot we share: a wrong
@@ -190,4 +190,4 @@ preparation too. That is good for the paper: it makes the preparation useful bey
 ## On the shop
 **Our launch pods aren't tested on the shop:** every service needs only one, as with plain Kubernetes. "Kubernetes with our launch pods and top-up" is there just Kubernetes with the borrowed top-up, sized from our request costs. So nothing measured so far supports the claim that the preparation is the contribution. That rests on simulation.
 Twelve practice runs on the cluster: ours 21 s of poor service, Kubernetes with the top-up 24 s, ordinary Kubernetes by request rate 54 s. The lead over Prophet (28 s) was too small for the [pass mark](PRACTICE_RUNS.md). They are practice, not results ([details](../pilot/results/shop-practice-runs/README.md)).
-Twelve more on two other patterns met the mark against Prophet and Kubernetes by request rate ([details](../pilot/results/shop-prophet-runs/README.md)). Kubernetes with the top-up wasn't among them, so they say nothing about what our forecast adds to the borrowed top-up.
+Twelve more on two other patterns met the mark against Prophet and Kubernetes by request rate ([details](../pilot/results/shop-prophet-runs/README.md)). Kubernetes with the top-up wasn't among them, so they say nothing about what our forecast adds to the borrowed top-up. The same holds for the twelve after the change of 1 January, which also met the mark ([details](../pilot/results/shop-again-runs/README.md)).

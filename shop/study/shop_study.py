@@ -390,8 +390,6 @@ def one_run(out, arm, pattern, setting=None):
     why = broken(out, arm)
     if why:
         (out / "INVALID").write_text(why + "\n")
-    elif arm.startswith("hpa_") and (silent := hpa_silence(out)) > 60:
-        say(f"CHECK {out.name}: not all Kubernetes autoscalers worked for {silent:.0f} s during the run")      # not INVALID before practice has shown that this record is right
 
 
 def hpa_silence(out):
@@ -410,6 +408,9 @@ def broken(out, arm):
         ok = working(found)
         if ok != len(manifests.SERVICES):
             return f"only {ok} of {len(manifests.SERVICES)} Kubernetes autoscalers had a working metric at the end"
+        # Runs before 1 January 2027 have no such record. The practice runs of that day showed that it is right.
+        if (out / "hpa.csv").exists() and (silent := hpa_silence(out)) > 60:
+            return f"not all Kubernetes autoscalers worked for {silent:.0f} s during the run"
     if arm.endswith("_topup") or not arm.startswith(("hpa_", "fixed")):
         lines = [json.loads(x) for x in (out / "scaler.log").read_text().splitlines() if x.startswith("{")]
         done = [x["event"] for x in lines]

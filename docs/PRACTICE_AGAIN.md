@@ -1,5 +1,7 @@
 # Practice after the change of 1 January: plan and pass mark
 
+**Done on 1 January, mark met:** [outcome](../pilot/results/shop-again-runs/README.md). The text below is the plan as it stood before the runs.
+
 Application: the 12-service shop (`shop/`), first launch, up to 600 users. **Written on 1 January 2027 before any of these runs.** Practice, never results. Nothing starts until the owner says so.
 
 The method [changed](STRESS_AND_CLUMPS.md): waiting requests get CPU sooner (not counting those being worked on as usual), the forecast is a weighted average of simple guesses, spare room is 2.5 times the average miss, and cost learning no longer adds up noise. None of that has run on a cluster.

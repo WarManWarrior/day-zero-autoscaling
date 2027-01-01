@@ -226,6 +226,8 @@ def test_a_kubernetes_autoscaler_that_stops_in_the_middle_is_seen(tmp_path):
     assert study.hpa_silence(tmp_path) == 310
     item = lambda ok: {"status": {"conditions": [{"type": "ScalingActive", "status": ok}]}}       # noqa: E731
     assert study.working([item("True"), item("False"), {"status": {}}]) == 1
+    (tmp_path / "hpa.json").write_text(json.dumps({"items": [item("True")] * 12}))
+    assert "310 s" in study.broken(tmp_path, "hpa_rate")
 
 
 def test_no_sign_in_for_five_seconds_is_not_poor_service(tmp_path):
