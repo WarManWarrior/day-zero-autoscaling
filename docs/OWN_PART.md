@@ -17,7 +17,7 @@ The method is `on_time` in [scaler.py](../shop/study/scaler.py), setting 1.2, as
 | Kubernetes by request rate, Kubernetes by CPU, Prophet | no | competitors |
 | Kubernetes by request rate with our CPU boost | no | reported, as always. It had 5 s in the judged runs, so ours will probably not beat it |
 
-**First, a practice session of about 2 hours 45 minutes** on patterns 16 and 17, used before: 12 runs, never results.
+**First, a practice session of about 2 hours 45 minutes** on patterns 16 and 17, used before: 12 runs, never results. `python3 tune.py run --on-time` runs them and says whether to go on.
 - Ours at 1.0 and 1.2. Kubernetes by request rate at 50% and 65%, by CPU at 40%, Prophet at 40%. Those are emptier pods than in the judged runs, because ours now spends more CPU than it did and the others must be allowed to as well. They are compared with their earlier practice runs on the same patterns.
 - Each competitor goes on with the setting that has the least poor service among those with at most our CPU. If all its settings spend more, with its cheapest.
 - **We go on only if** ours at one setting has at least 30% and 10 s less poor service than every competitor chosen that way, with at most 10% more CPU than it. If both do, 1.2. Otherwise the method goes back to the drawing board and test A isn't run.
