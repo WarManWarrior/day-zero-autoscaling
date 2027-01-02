@@ -2,6 +2,7 @@
 
   python3 simulation/waits.py check           against the shop's practice runs on the cluster
   python3 simulation/waits.py try [step]      on launches used before (launches.json), to choose settings
+  python3 simulation/waits.py tickets         Train Ticket with its measured costs, for docs/OWN_PART.md: poor service, CPU and the most pods at once
   python3 simulation/waits.py traffic FOLDER  makes waits.json: places 86 to 155 of the 2019 trace's ranking, which nothing has used
   python3 simulation/waits.py test            once, on waits.json
 
@@ -50,6 +51,13 @@ def level(bins):
     """Share of the busiest moment in each 5 s."""
     smooth = [st.mean(bins[max(0, i - 1):i + 2]) for i in range(BINS)]
     return [x / max(smooth) for x in smooth]
+
+
+def tickets(users=300):
+    import own_part
+    peak, services = own_part.application("sale opens", users, 1, 1)
+    accept = {r: max(1.0, 2.5 * max(c.cpu_seconds[r] / c.pod_cores for c in services.values())) for r in peak}
+    return peak, services, accept, {r: "heavy" if accept[r] > 1 else "light" for r in peak}
 
 
 def arrivals(peak, levels, rng, mix=False):
@@ -159,15 +167,15 @@ FEW = [*KUBERNETES, ("new", 1.2), ("no user number", 1.2)]
 def one(args):
     bins, boot, seed, arms, world = args
     rng = random.Random(zlib.crc32(repr((boot, seed)).encode()))
-    peak, services, accept, kind = made_up(rng, boot) if boot else shop()
+    peak, services, accept, kind = tickets() if boot == "tickets" else made_up(rng, boot) if boot else shop()
     asked, out = arrivals(peak, level(bins), rng, WORLDS[world].get("mix")), {}
     for arm in arms:
-        total, cpu = [0.0] * len(asked), 0.0
+        total, cpu, pods = [0.0] * len(asked), 0.0, [0] * (BINS + 12)
         for i, (n, c) in enumerate(services.items()):
             its = random.Random(seed * 100 + i)
-            took, held, _ = serve(asked, c, scaler(arm, c, peak, accept, its, WORLDS[world].get("every", 15)), its, 1.0 if boot else FACTOR.get(n, 1.0), WORLDS[world])
-            total, cpu = [a + b for a, b in zip(total, took)], cpu + held
-        out[arm] = (*poor(asked, total, accept, kind), cpu)
+            took, held, log = serve(asked, c, scaler(arm, c, peak, accept, its, WORLDS[world].get("every", 15)), its, 1.0 if boot else FACTOR.get(n, 1.0), WORLDS[world])
+            total, cpu, pods = [a + b for a, b in zip(total, took)], cpu + held, [a + b for a, b in zip(pods, log)]
+        out[arm] = (*poor(asked, total, accept, kind), cpu, max(pods))
     return out
 
 
@@ -241,6 +249,11 @@ if __name__ == "__main__":
         check()
     elif what == "try":
         runs(json.loads((ROOT / "simulation/launches.json").read_text()), int(rest[0]) if rest else 4, 1000)
+    elif what == "tickets":
+        with Pool() as pool:
+            rows = pool.map(one, [(x["bins"], "tickets", 3000 + k, ALL, "") for k, x in enumerate(json.loads((ROOT / "simulation/launches.json").read_text())) if k % 2 == 0], chunksize=1)
+        show(rows, ALL)
+        print({f"{a} {x:g}": max(r[a, x][3] for r in rows) - 28 for a, x in ALL if (a, x) in KUBERNETES + NEW}, "pods more than one each, at most")
     elif what == "traffic":
         traffic(Path(rest[0]))
     elif what == "test":

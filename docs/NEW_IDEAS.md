@@ -61,3 +61,44 @@ New made-up applications (seeds from 5000). Run once: `python3 simulation/waits.
 - **The request weights** are worth having if they save at least 10% on average over the two cases in which the mix changes.
 - **It works without a number of users** if it saves at least 10% on each of the four. We expect this to fail at 40 s.
 - Reported without a rule: half and twice the users, wrong costs, 5 s looks, random pods, and a fixed number of pods.
+
+### What came out: the method passes, two of its parts don't
+![Poor service against CPU in the final simulated test](../simulation/waits-test.png)
+
+Run once, on the committed rule (`65eefa6`), 14 to 41 calls per launch. [Full output](../simulation/waits-test.txt), [raw numbers](../simulation/waits-test.json). It ran under PyPy to save time; that gave the same numbers as ordinary Python on the launch where both were tried.
+
+| | Ours: poor service (s), CPU | The better Kubernetes at that CPU | Difference | Not told the number of users | Forecast saves | Planning by waiting saves |
+| --- | --- | --- | --- | --- | --- | --- |
+| Shop | 6.5 s, 3,903 | 24 s | **-73%** | -56% | 40% | **-41%** (worse) |
+| Made-up, 5 s | 38 s, 3,273 | 99 s | **-62%** | -44% | 9% | 21% |
+| Made-up, 15 s | 49 s, 4,055 | 132 s | **-63%** | -27% | 31% | 23% |
+| Made-up, 40 s | 59 s, 4,315 | 164 s | **-64%** | -20% | 52% | **-25%** (worse) |
+
+- **It passes**, without the CPU boost.
+- **The forecast is worth having:** 33% on average. It is the first test in which it clears our 10%. With pods that start in 5 s it hardly matters, as one would expect.
+- **Planning by waiting is not:** -5% on average. Keeping more spare room around the forecast, 10 times its average miss or more, does as well or better on the shop and at 40 s. So the gain comes from the forecast and enough room around its own misses, and not from the queueing formula.
+- **The request weights just miss:** 0% on the shop and 18% on made-up applications, 9% on average where we asked for 10%. They stay, because without measured costs there is nothing to turn a forecast into pods, but we don't claim that telling requests apart makes the difference.
+- **It works without a number of users**, better than we expected. The number still matters most where pods start slowly.
+- **Costs 1.5 times what was measured:** -68% and -41%. Kubernetes looking every 5 s: -67% and -59%. Random pods: -60% and -34%.
+- **Half the users expected:** -54%, -46%, -33%, -32%. **Twice:** less poor service still, but 12 to 37% more CPU than with the right number.
+- **A fixed number of pods for the expected peak does well too**, if the number of users is right: on the shop 8 s at 3,600, a little less CPU than ours. When the mix changes it has 41 s, where ours has 9 s. It belongs in the paper as a comparison.
+
+We don't change the method now, because this traffic has been used. The simpler form, more room and no formula, is the first thing to try if it is ever changed again.
+
+### Why the cluster may say something else
+The same simulator gives our *judged* method without the boost half as much poor service as Kubernetes at the same CPU. On the cluster it had 81 s against 106 s for Kubernetes by request rate, with 4% less CPU, and was worse than Prophet. So the simulator flatters us, and the lead on the cluster will be smaller than in the table. Prophet and Kubernetes with the boost aren't in this simulator.
+
+## Is it new?
+- **Not new:** sizing by a queueing formula, scaling that allows for an uncertain forecast ([SLO-Scaler](https://arxiv.org/abs/2608.18390), 2026), staffing for an uncertain crowd ([Bassamboo, Randhawa and Zeevi](https://doi.org/10.1287/mnsc.1100.1203), 2010), queueing with a forecast for autoscaling ([Lipari et al.](https://raw.gpm.name/research/publications/2025LipariDynamic.pdf), 2025). Each of them learns from hours of traffic or from practice workloads, or has one kind of request. A [2026 queueing autoscaler for language models](https://arxiv.org/abs/2609.20957) has no forecast.
+- **Possibly new, and ours:** for a first launch without any history, the number of pods follows from costs measured before release and from a forecast that learns, during the launch, how wrong it usually is. It needs no extra CPU for running pods, and it also starts when nobody can say how many users will come. Two targeted searches on 2 January found no published work that does this. The library databases still need a person ([LITERATURE_SEARCH.md](LITERATURE_SEARCH.md)).
+- **Not to be claimed yet:** any of it on a cluster. US patent 11,683,391, on predicting which services a request will need, was found but couldn't be read.
+
+## What this does for the four problems
+| Problem | Now |
+| --- | --- |
+| The gain was the borrowed boost | A method without it passes in simulation. The cluster has to confirm it |
+| The forecast didn't help | It saves a third of the poor service in simulation. Train Ticket, whose pods start slowly, is the place to show it |
+| The number of users was always right | Tested with half, twice and none. Never yet on a cluster |
+| Small applications, one laptop | Unchanged. With Train Ticket's measured costs the simulation gives 16 s against 85 s, with at most 8 pods more than one each ([output](../simulation/waits-tickets.txt)) |
+
+The [test plan](OWN_PART.md) was changed to fit.

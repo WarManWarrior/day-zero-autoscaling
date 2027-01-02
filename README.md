@@ -7,6 +7,8 @@ Experiments and paper on proactive autoscaling for services that have no usage h
 **Newest result (2 January 2027):** in 90 judged runs on the 12-service shop, with traffic patterns from Azure nobody had used before, our method **passed** its rule. It had 5 s of poor service in ten minutes, against 60 s for Prophet, the best competitor, with 18% less CPU.
 Most of the gain comes with a borrowed idea, giving running pods more CPU during a rush: Kubernetes by request rate with the same help is level with ours (5.3 s), and ours without it is worse than Prophet (81 s). See the [results](pilot/results/judged-shop/README.md).
 
+**Since then, in simulation only:** a new version of our method needs no extra CPU for running pods and can start without knowing how many users will come. It passed its simulated test, and for the first time the forecast clearly helps. It hasn't run on a cluster yet ([what was tried and what came out](docs/NEW_IDEAS.md), [next tests](docs/OWN_PART.md)).
+
 ![Poor service and CPU in all 90 judged runs](pilot/results/judged-shop/summary.png)
 
 **Before that:** the 50-run pilot is finished and **failed its success rule**, which was fixed before any run. At first

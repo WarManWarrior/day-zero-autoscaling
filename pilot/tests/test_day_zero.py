@@ -16,6 +16,7 @@ from day_zero import (
     DayZeroPolicy, FullPods,
     ReplicaLimits,
     RouteCosts,
+    Waits,
     parse_arrivals,
 )
 
@@ -223,3 +224,41 @@ def test_top_up_resizes_ready_pods_once_and_goes_on_after_a_refusal(tmp_path) ->
     clock[0], page[:] = 2.0, [390, 0]
     controller.top_up()
     assert [c[0] for c in calls[3:]] == ["c"]                   # only the one that was refused is asked again
+
+
+def test_chance_of_waiting_matches_the_textbook() -> None:
+    def chance(cost, rate, pods, accept=1.0, cores=1.0, **more):
+        return Waits(busy_cost=1.0, accept={"r": accept}).chance({"r": rate, **more}, RouteCosts({"r": cost, **dict.fromkeys(more, 0.01)}, cores, 15.0), pods, 1.0)
+
+    # One server, 50% busy, 0.1 s each, all alike: half of them wait, longer than 0.9 s with probability exp(-2 * 0.5 * 0.9 / 0.1)
+    assert chance(0.1, 5, 1) == pytest.approx(0.5 * 2.718281828**-9, rel=1e-6)
+    assert chance(0.1, 11, 1) == 1.0 and chance(0.1, 0, 1) == 0.0
+    assert chance(0.1, 11, 2) < 1
+    assert chance(0.1, 8, 4, cores=0.25) > chance(0.1, 8, 1, accept=1.0)       # four slow pods: each request takes 0.4 s
+    assert chance(0.3, 2.5, 1, other=10) > chance(0.3, 2.5, 1)
+
+
+def test_heavy_requests_get_emptier_pods_than_light_ones() -> None:
+    waits = Waits()
+    light, heavy = (RouteCosts({"r": x}, 0.5, 15.0) for x in (0.002, 0.2))
+    assert light.demand({"r": 200}) == heavy.demand({"r": 2})
+    need = [waits.pods({"r": v}, v, 0.0, v, c, 20) for v, c in ((200, light), (2, heavy))]
+    assert need[0] < need[1]
+    assert waits.pods({"r": 2}, 2, 1.0, 9, heavy, 20) > need[1]                 # a forecast that misses more needs more
+    assert waits.pods({"r": 2}, 2, 1.0, 9, heavy, 3) == 3
+
+
+def test_on_time_scales_up_and_down_without_a_number_of_users() -> None:
+    told, blind = (DayZeroPolicy.on_time(COSTS, {"r_a": 300, "r_b": 200}, users_known=x, limits=ReplicaLimits(n_max=20)) for x in (True, False))
+    none = {"r_a": 0.0, "r_b": 0.0}
+    assert told.decide(0, none, 1)["pods"] > blind.decide(0, none, 1)["pods"] == 1
+    assert told.top_up is None
+    now, pods = 0.0, 1
+    for share in [*(x / 12 for x in range(13)), *[1.0] * 12]:
+        now += 5
+        pods = blind.decide(now, {"r_a": 300 * share, "r_b": 200 * share}, pods)["pods"]
+    assert pods * 0.5 > COSTS.demand({"r_a": 300, "r_b": 200})
+    for _ in range(40):
+        now += 5
+        pods = blind.decide(now, none, pods)["pods"]
+    assert pods <= 2            # a crowd that came once may come back

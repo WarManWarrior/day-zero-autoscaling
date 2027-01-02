@@ -40,12 +40,15 @@ learned from forecast errors, (g) more CPU in place while pods start. Kept: work
 AGAR is the one to compare with most carefully. It shares our request costs, our look-ahead by start-up time and our kind of formula. The difference is when it can start: AGAR after watching traffic, ours before there is any. If its models really settle within minutes, our advantage is limited to those first
 minutes and to releases. That is the case our tests cover, and the paper should say so.
 
+**Added on 2 January 2027**, for the [method without the CPU boost](NEW_IDEAS.md#is-it-new) (web and arXiv searches only): [SLO-Scaler](https://arxiv.org/abs/2608.18390) scales by the chance of missing a response-time goal but needs hours of data; [Lipari et al.](https://raw.gpm.name/research/publications/2025LipariDynamic.pdf) combine a queueing model with a forecast for one kind of request, after training; a [queueing autoscaler for language models](https://arxiv.org/abs/2609.20957) has no forecast. None starts from costs measured before a first launch.
+
 ## Parts that must be credited to others
 | Part | Credit |
 | --- | --- |
 | Planning by the mix of requests | [Singh et al.](https://doi.org/10.1145/1809049.1809053), ICAC 2010 (abstract read) |
 | Spare room for forecast errors, for applications not seen before | [CloudScale](https://doi.org/10.1145/2038916.2038921), SoCC 2011 (abstract read); BACC, see [NOVELTY.md](NOVELTY.md) |
 | Less work per unit as units are added | Gunther's Universal Scalability Law, in [*Guerrilla Capacity Planning*](https://doi.org/10.1007/978-3-540-31010-5_1) (catalogue entry only, not read); used for cloud scaling by [Gupta and Mishra](https://doi.org/10.1109/icctwc68241.2026.11583264), 2026, and slowdown under contention by [Grad](https://doi.org/10.1109/hpca61900.2025.00044), HPCA 2025 (abstracts) |
+| Chance of waiting with several servers | Erlang; Allen and Cunneen (textbook formulas). Staffing for an uncertain crowd: [Bassamboo, Randhawa and Zeevi](https://doi.org/10.1287/mnsc.1100.1203), 2010 (found, not read) |
 | Capacity worked out from expected load | textbook capacity planning, as above |
 | CPU per request before release | Ursa, IBM patent 11,663,505, see [NOVELTY.md](NOVELTY.md) |
 | More CPU in place while pods start | Themis, Autothrottle, see [NOVELTY.md](NOVELTY.md) |
