@@ -1,0 +1,1549 @@
+{
+    "apiVersion": "v1",
+    "items": [
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"accounts\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"accounts\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_accounts_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"4.598\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:21Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-accounts",
+                    "app.kubernetes.io/part-of": "accounts",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "accounts"
+                },
+                "name": "keda-hpa-accounts",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "accounts",
+                        "uid": "4df22ee9-6f3b-4322-abd9-89261bc64474"
+                    }
+                ],
+                "resourceVersion": "835677",
+                "uid": "cc7358e8-b146-4638-b4fb-b6d82d21f26f"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "accounts"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "4.598",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "accounts"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:26Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:26Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: accounts,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:57:31Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "1600m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "accounts"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1,
+                "lastScaleTime": "2027-01-01T23:59:47Z"
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"cart\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"cart\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_cart_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"322.706\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:19Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-cart",
+                    "app.kubernetes.io/part-of": "cart",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "cart"
+                },
+                "name": "keda-hpa-cart",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "cart",
+                        "uid": "e8e9a795-a9bb-46cf-8f32-cef3d3801fc2"
+                    }
+                ],
+                "resourceVersion": "835694",
+                "uid": "08a47488-eeff-4d35-bf56-05d212a6705f"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "cart"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "322.706",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "cart"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:24Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:24Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: cart,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:24Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "28300m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "cart"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"catalog\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"catalog\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_catalog_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"847.910\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:18Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-catalog",
+                    "app.kubernetes.io/part-of": "catalog",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "catalog"
+                },
+                "name": "keda-hpa-catalog",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "catalog",
+                        "uid": "46f216be-5dad-4676-9d39-898b557e8eee"
+                    }
+                ],
+                "resourceVersion": "835689",
+                "uid": "ad5e32ad-b91b-45ac-a002-9be100822a22"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "catalog"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "847.910",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "catalog"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: catalog,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "123"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "catalog"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"checkout\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"checkout\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_checkout_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"22.720\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:22Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-checkout",
+                    "app.kubernetes.io/part-of": "checkout",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "checkout"
+                },
+                "name": "keda-hpa-checkout",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "checkout",
+                        "uid": "e66fbfd8-92be-41e8-aaa1-54b5cee0482d"
+                    }
+                ],
+                "resourceVersion": "835678",
+                "uid": "b9faa744-76aa-4be3-8adb-c967e46cf3c9"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "checkout"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "22.720",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "checkout"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: checkout,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "3600m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "checkout"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"currency\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"currency\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_currency_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"522.615\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:18Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-currency",
+                    "app.kubernetes.io/part-of": "currency",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "currency"
+                },
+                "name": "keda-hpa-currency",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "currency",
+                        "uid": "93157363-9102-49d4-aee0-9960d3762a7e"
+                    }
+                ],
+                "resourceVersion": "835692",
+                "uid": "25132aad-c1be-4ddd-ac40-5999afed1f29"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "currency"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "522.615",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "currency"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: currency,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "78900m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "currency"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"payment\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"payment\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_payment_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"520.229\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:22Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-payment",
+                    "app.kubernetes.io/part-of": "payment",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "payment"
+                },
+                "name": "keda-hpa-payment",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "payment",
+                        "uid": "58484ddf-bdcf-431f-a40e-d82b412c9798"
+                    }
+                ],
+                "resourceVersion": "835680",
+                "uid": "a1364775-6af8-4879-89a9-7d21982d1d2b"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "payment"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "520.229",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "payment"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: payment,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "3600m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "payment"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"photos\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"photos\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_photos_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"0.980\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:22Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-photos",
+                    "app.kubernetes.io/part-of": "photos",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "photos"
+                },
+                "name": "keda-hpa-photos",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "photos",
+                        "uid": "21a22435-366e-4247-95ea-856bcbb8a2a0"
+                    }
+                ],
+                "resourceVersion": "835651",
+                "uid": "252c8775-bd77-4b1a-8830-85e8918ce93e"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "photos"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "980m",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "photos"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "recent recommendations were higher than current one, applying the highest recent recommendation",
+                        "reason": "ScaleDownStabilized",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: photos,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:27Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "250m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "photos"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 2,
+                "desiredReplicas": 2,
+                "lastScaleTime": "2027-01-02T00:00:37Z"
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"receipts\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"receipts\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_receipts_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"98.198\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:23Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-receipts",
+                    "app.kubernetes.io/part-of": "receipts",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "receipts"
+                },
+                "name": "keda-hpa-receipts",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "receipts",
+                        "uid": "197519fe-8dff-42a5-97e1-0c84dde00a16"
+                    }
+                ],
+                "resourceVersion": "835691",
+                "uid": "58599aaf-fe0a-4ab6-8b5e-3530be52e11e"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "receipts"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "98.198",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "receipts"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:28Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:28Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: receipts,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:28Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "3600m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "receipts"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"recommendations\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"recommendations\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_recommendations_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"78.595\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:19Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-recommendations",
+                    "app.kubernetes.io/part-of": "recommendations",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "recommendations"
+                },
+                "name": "keda-hpa-recommendations",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "recommendations",
+                        "uid": "0cb4ece9-01b1-41f1-902d-430ad721f3ca"
+                    }
+                ],
+                "resourceVersion": "835671",
+                "uid": "73de9ad3-11c6-486d-a5e8-a50b7515781a"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "recommendations"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "78.595",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "recommendations"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:24Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:24Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: recommendations,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:24Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "40500m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "recommendations"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"reports\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"reports\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_reports_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"0.277\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:24Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-reports",
+                    "app.kubernetes.io/part-of": "reports",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "reports"
+                },
+                "name": "keda-hpa-reports",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "reports",
+                        "uid": "a77e7ccc-2a32-4a4d-b2db-29ddce43c507"
+                    }
+                ],
+                "resourceVersion": "835669",
+                "uid": "a89a2916-c3a3-4a17-8c58-b4b15b88fa5d"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "reports"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "277m",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "reports"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:29Z",
+                        "message": "recent recommendations were higher than current one, applying the highest recent recommendation",
+                        "reason": "ScaleDownStabilized",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:29Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: reports,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:29Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "0"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "reports"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 3,
+                "desiredReplicas": 3,
+                "lastScaleTime": "2027-01-02T00:06:50Z"
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"shipping\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"shipping\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_shipping_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"530.554\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:23Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-shipping",
+                    "app.kubernetes.io/part-of": "shipping",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "shipping"
+                },
+                "name": "keda-hpa-shipping",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "shipping",
+                        "uid": "244ff2ab-0fe3-4c46-8760-8aebb311e47c"
+                    }
+                ],
+                "resourceVersion": "835684",
+                "uid": "875a379c-4e70-44d1-bed0-c41145ba9bea"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "shipping"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "530.554",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "shipping"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:28Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:28Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: shipping,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:28Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "3600m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "shipping"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 1,
+                "desiredReplicas": 1
+            }
+        },
+        {
+            "apiVersion": "autoscaling/v2",
+            "kind": "HorizontalPodAutoscaler",
+            "metadata": {
+                "annotations": {
+                    "kubectl.kubernetes.io/last-applied-configuration": "{\"apiVersion\":\"keda.sh/v1alpha1\",\"kind\":\"ScaledObject\",\"metadata\":{\"annotations\":{},\"name\":\"storefront\",\"namespace\":\"shop\"},\"spec\":{\"advanced\":{\"horizontalPodAutoscalerConfig\":{\"behavior\":{\"scaleDown\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Percent\",\"value\":100}],\"stabilizationWindowSeconds\":60},\"scaleUp\":{\"policies\":[{\"periodSeconds\":5,\"type\":\"Pods\",\"value\":12}],\"stabilizationWindowSeconds\":0}}}},\"maxReplicaCount\":8,\"minReplicaCount\":1,\"pollingInterval\":5,\"scaleTargetRef\":{\"name\":\"storefront\"},\"triggers\":[{\"metadata\":{\"query\":\"sum(rate(haproxy_backend_sessions_total{proxy=~\\\"r_storefront_.*\\\"}[15s]))\",\"serverAddress\":\"http://prometheus.shop.svc.cluster.local:9090\",\"threshold\":\"92.411\"},\"metricType\":\"AverageValue\",\"type\":\"prometheus\"}]}}\n"
+                },
+                "creationTimestamp": "2027-01-01T23:56:18Z",
+                "labels": {
+                    "app.kubernetes.io/managed-by": "keda-operator",
+                    "app.kubernetes.io/name": "keda-hpa-storefront",
+                    "app.kubernetes.io/part-of": "storefront",
+                    "app.kubernetes.io/version": "2.20.2",
+                    "scaledobject.keda.sh/name": "storefront"
+                },
+                "name": "keda-hpa-storefront",
+                "namespace": "shop",
+                "ownerReferences": [
+                    {
+                        "apiVersion": "keda.sh/v1alpha1",
+                        "blockOwnerDeletion": true,
+                        "controller": true,
+                        "kind": "ScaledObject",
+                        "name": "storefront",
+                        "uid": "1b593058-0b21-44d3-b30b-38506f7c9167"
+                    }
+                ],
+                "resourceVersion": "835690",
+                "uid": "0c73315d-cba7-402c-9b6d-c735d6ef062d"
+            },
+            "spec": {
+                "behavior": {
+                    "scaleDown": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Percent",
+                                "value": 100
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 60
+                    },
+                    "scaleUp": {
+                        "policies": [
+                            {
+                                "periodSeconds": 5,
+                                "type": "Pods",
+                                "value": 12
+                            }
+                        ],
+                        "selectPolicy": "Max",
+                        "stabilizationWindowSeconds": 0
+                    }
+                },
+                "maxReplicas": 8,
+                "metrics": [
+                    {
+                        "external": {
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "storefront"
+                                    }
+                                }
+                            },
+                            "target": {
+                                "averageValue": "92.411",
+                                "type": "AverageValue"
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "minReplicas": 1,
+                "scaleTargetRef": {
+                    "apiVersion": "apps/v1",
+                    "kind": "Deployment",
+                    "name": "storefront"
+                }
+            },
+            "status": {
+                "conditions": [
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "recommended size matches current size",
+                        "reason": "ReadyForNewScale",
+                        "status": "True",
+                        "type": "AbleToScale"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "the HPA was able to successfully calculate a replica count from external metric s0-prometheus(\u0026LabelSelector{MatchLabels:map[string]string{scaledobject.keda.sh/name: storefront,},MatchExpressions:[]LabelSelectorRequirement{},})",
+                        "reason": "ValidMetricFound",
+                        "status": "True",
+                        "type": "ScalingActive"
+                    },
+                    {
+                        "lastTransitionTime": "2027-01-01T23:56:23Z",
+                        "message": "the desired count is within the acceptable range",
+                        "reason": "DesiredWithinRange",
+                        "status": "False",
+                        "type": "ScalingLimited"
+                    }
+                ],
+                "currentMetrics": [
+                    {
+                        "external": {
+                            "current": {
+                                "averageValue": "50500m"
+                            },
+                            "metric": {
+                                "name": "s0-prometheus",
+                                "selector": {
+                                    "matchLabels": {
+                                        "scaledobject.keda.sh/name": "storefront"
+                                    }
+                                }
+                            }
+                        },
+                        "type": "External"
+                    }
+                ],
+                "currentReplicas": 2,
+                "desiredReplicas": 2,
+                "lastScaleTime": "2027-01-01T23:57:49Z"
+            }
+        }
+    ],
+    "kind": "List",
+    "metadata": {
+        "resourceVersion": ""
+    }
+}

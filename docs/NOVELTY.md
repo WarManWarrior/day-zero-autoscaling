@@ -1,7 +1,7 @@
 # What is new in our method, and what isn't
 
 On 31 December the owner made novelty the main goal: remove what weakens it, and still fix the weak spots (sudden rushes, pods that start slowly, more users than planned, CPU).
-This page says what was removed, what replaced it, what published work already does, and what we may claim. **Everything measured here is simulation. Nothing on this page has run on a cluster.**
+This page says what was removed, what replaced it, what published work already does, and what we may claim. **The tests on this page are simulation. What the cluster has shown is in [On the shop](#on-the-shop).**
 
 **Read this first.** A [third simulated test](SLOWDOWN.md) corrects part of what follows. Its users wait for slow pages, as real ones do, and pods slow each other down. The method still beats ordinary Kubernetes in all 18 cases, but its lead over
 *Kubernetes with our launch pods and top-up* shrinks from 73% to between 86% and 6%, and that combination wins when pods take 40 s to start. So the contribution is **what is worked out before launch**. The live forecast adds to it only in some conditions.
@@ -132,7 +132,7 @@ releases, feature flags and marketing, predicts how high load will peak from pas
 | CPU cost and mix of requests | not used; it predicts load as one number | measured before release, and weighted |
 | During the launch | hands over to the ordinary autoscaler; learns after each extreme peak | corrected at every reading, every 5 s |
 | Several services | each predicted alone, named as a limitation | each service's demand is worked out from what users ask at the front door; capacity isn't shared |
-| Evidence | none measured: its figures are "projected design targets" | simulation, and practice runs on the shop; the judged runs come next |
+| Evidence | none measured: its figures are "projected design targets" | simulation, and 90 judged runs on a 12-service shop |
 
 **What it takes from us:** "capacity is ready before a known launch" and "the autoscaler is launch-aware" can't be claimed as new. Nor can updating a launch forecast from live observations in general, because it does that after each extreme.
 **What stays open:** doing it with no traffic history, from measured request costs and expected users, and correcting it within the launch. It has no measured numbers, so we can't say we are better or worse than it. It also names a weak spot we share: a wrong
@@ -174,13 +174,13 @@ waiting for one another), and a neural network predicts how many pods each servi
 numbers, on its own cluster, for a system already trained; they can't be set beside ours. Cite it.
 
 ## What we may claim
-**If cluster runs agree:** "For a service with no traffic history, an autoscaler can be seeded before launch with expected users, per-request CPU costs, the expected mix of requests and the start-up time, and corrected by live traffic from the first seconds of the launch. It leaves less late
-work than request-rate scaling at similar CPU." We found no published work that does this.
+**For the whole method, top-up included, on the shop we tested:** "For a service with no traffic history, an autoscaler can be seeded before launch with expected users, per-request CPU costs, the expected mix of requests and the start-up time, and corrected by live traffic from the first seconds of the launch. It leaves less late
+work than request-rate scaling at similar CPU." The [90 judged runs](../pilot/results/judged-shop/README.md) agree: 95% less poor service than Kubernetes by request rate with 4.4% more CPU. We found no published work that does this. The same paragraph must say that the top-up is borrowed and that most of the gain comes with it.
 
 **Withdrawn on 31 December:** "even when that is given the same launch pods and the same in-place CPU". The [third test](SLOWDOWN.md) doesn't support it when the whole machine slows down or pods start slowly. The honest wording is that most of the gain comes from the preparation, and that ordinary Kubernetes can use that
 preparation too. That is good for the paper: it makes the preparation useful beyond our own autoscaler.
 
-**Not:** that the request weights make the difference (about 2% CPU, no less late time); that preparing capacity before a known launch is new; that estimating CPU per API call before release, planning scaling from it or weighting by call frequency is new; that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; or anything as a result before the cluster has shown it.
+**Not:** that the request weights make the difference (about 2% CPU, no less late time); that preparing capacity before a known launch is new; that estimating CPU per API call before release, planning scaling from it or weighting by call frequency is new; that the forecast by itself makes the difference; that learning from forecast errors, in-place CPU or measuring costs before release is new; that we beat ProSmart HPA or Ursa, which weren't run; that our autoscaler does better than Kubernetes with the same top-up (judged, not shown); or that our method is better than today's autoscalers without the top-up (judged, it isn't).
 
 ## Which comparisons are fair
 - **Competitors**, which people can use today: Kubernetes by request rate, Kubernetes by CPU, Prophet. The success rule is judged against the best of them.
@@ -191,3 +191,7 @@ preparation too. That is good for the paper: it makes the preparation useful bey
 **Our launch pods aren't tested on the shop:** every service needs only one, as with plain Kubernetes. "Kubernetes with our launch pods and top-up" is there just Kubernetes with the borrowed top-up, sized from our request costs. So nothing measured so far supports the claim that the preparation is the contribution. That rests on simulation.
 Twelve practice runs on the cluster: ours 21 s of poor service, Kubernetes with the top-up 24 s, ordinary Kubernetes by request rate 54 s. The lead over Prophet (28 s) was too small for the [pass mark](PRACTICE_RUNS.md). They are practice, not results ([details](../pilot/results/shop-practice-runs/README.md)).
 Twelve more on two other patterns met the mark against Prophet and Kubernetes by request rate ([details](../pilot/results/shop-prophet-runs/README.md)). Kubernetes with the top-up wasn't among them, so they say nothing about what our forecast adds to the borrowed top-up. The same holds for the twelve after the change of 1 January, which also met the mark ([details](../pilot/results/shop-again-runs/README.md)).
+
+**The judged runs (1 and 2 January 2027, [results](../pilot/results/judged-shop/README.md)) settle three things for this shop.** Our whole method is clearly better than the three autoscalers people can use today. Kubernetes by request rate with the same top-up is as good (5.3 s of poor service against 5.0 s, with 5% more CPU). Our part without the top-up is not good enough alone: 81 s against 60 s for Prophet.
+
+**What that means for novelty.** The combination is still ours, and it works. But here the measured gain comes with a borrowed part that our request costs size, not from the seeded forecast. To show what the seeding is worth, the next test needs an application that must launch with more than one pod of a service, or whose pods start slowly. Train Ticket (27 s to start) may be one. Its plan must ask exactly that question before it runs.
