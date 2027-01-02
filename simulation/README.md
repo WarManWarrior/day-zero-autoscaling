@@ -67,3 +67,5 @@ there, not the comparison, and no setting was changed afterwards. That command n
 
 **Cost learning** (`learning`, real CPU readings from the pilot): costs measured before release predicted the CPU of the 25 first launches 29.8%
 wrong on average. Costs learned during the run were 5.1% wrong. The first prediction of each run, before anything was learned, isn't counted.
+
+`own_part.py` (2 January 2027): where a test could show what our own part adds beyond the CPU top-up, with the measured costs of the shop and Train Ticket. Output in `own-part.txt`; used by [`docs/OWN_PART.md`](../docs/OWN_PART.md).
