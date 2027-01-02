@@ -30,6 +30,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from statistics import NormalDist
 
 _SESSIONS = re.compile(r'^haproxy_backend_sessions_total\{proxy="([^"]+)"\} (\S+)$', re.MULTILINE)
 _ANSWERED = re.compile(
@@ -508,6 +509,54 @@ class TopUp:
         return max(x for _, x in self._asked)
 
 
+@dataclass(frozen=True)
+class Waits:
+    """Pods for how long requests wait, not for how full pods are (docs/NEW_IDEAS.md). Nothing here belongs to one application.
+
+    Requests arrive at random moments and cost different amounts, so one pod that is 75% busy with a few heavy requests keeps many of them
+    waiting, while ten pods 75% busy with thousands of light ones keep hardly any. What is needed is known before launch: how often each kind is asked for, what it costs, and
+    how long its users accept to wait. The chance of waiting too long is the textbook one for several servers (Erlang's C formula with
+    Allen and Cunneen's correction for unequal requests). It is averaged over the crowds that may be there when a new pod is ready.
+    """
+
+    late: float = 0.1                       # this share of requests may be late
+    room: float = 7.0                       # CPU for a crowd this many times the average miss above the forecast, whatever the chance says
+    busy_cost: float = 1.2                  # a request costs this much more in a pod that is nearly full
+    accept: dict[str, float] = field(default_factory=dict)      # seconds users accept for each kind. Others: 1 s, or 2.5 times what it takes alone
+    spread: tuple[float, ...] = tuple(1.25 * NormalDist().inv_cdf((i + 0.5) / 15) for i in range(15))   # crowds, in average misses
+
+    def chance(self, rates: dict[str, float], costs: RouteCosts, pods: int, times: float) -> float:
+        """How likely a request waits too long with this many pods, when `times` as many requests come."""
+        lane = min(1.0, costs.pod_cores)    # a request uses at most one processor; a larger pod works on several at once
+        kinds = [(v * times, costs.cpu_seconds[r] * costs.factor(pods) * self.busy_cost / lane, r) for r, v in rates.items() if v > 0 and costs.cpu_seconds[r] > 1e-5]
+        often, load, lanes = sum(v for v, _, _ in kinds), sum(v * x for v, x, _ in kinds), max(1, int(pods * costs.pod_cores / lane + 1e-9))
+        if not load:
+            return 0.0
+        if load >= 0.999 * lanes:
+            return 1.0
+        mean, free = load / often, 1.0
+        unequal = sum(v * x * x for v, x, _ in kinds) / often / mean**2        # 1 if all cost the same
+        for n in range(1, lanes + 1):
+            free = load * free / (n + load * free)
+        waits = free / (1 - load / lanes * (1 - free))
+        spare = []
+        for _, x, r in kinds:
+            most = self.accept.get(r, max(1.0, 2.5 * x / self.busy_cost))
+            spare.append(max(0.25 * most, most - x))
+        return waits * math.exp(-2 * (lanes - load) * min(spare) / (unequal * mean))
+
+    def pods(self, rates: dict[str, float], soon: float, miss: float, most: float, costs: RouteCosts, n_max: int) -> int:
+        """rates: now, or what is expected at the busiest moment if nobody is there. soon: requests/s forecast. miss: by how much that is usually too low. most: the largest crowd to plan for."""
+        now = sum(rates.values())
+        most = max(most, now)
+        crowds = [min(most, max(0.0, soon + miss * x)) / now for x in self.spread]
+        top = min(most, soon + self.room * miss) / now
+        n = max(1, math.ceil(costs.pods_for(costs.demand(rates) * top, 1.0, n_max) - 1e-9))
+        while n < n_max and sum(self.chance(rates, costs, n, x) for x in crowds) > self.late * len(crowds):
+            n += 1
+        return min(n, n_max)
+
+
 @dataclass
 class DayZeroPolicy:
     """Decide how many pods are needed. Holds no Kubernetes or network code."""
@@ -536,6 +585,7 @@ class DayZeroPolicy:
     lean: bool = False              # a crowd expected to shrink needs fewer pods already, if more CPU can carry the running ones until then
     misses: Misses | None = None    # learn the plan's spare room from the forecast's own misses, instead of LaunchPlan.rise
     busiest: dict[str, float] | None = None     # price every request as slow as at this moment (None: as measured for the pods there are)
+    waits: Waits | None = None      # decide by waiting instead of by full pods
     startup_seconds: float = field(init=False)
     _growth: float = field(default=1.0, init=False)
     _crowds: list[float] = field(default_factory=list, init=False)
@@ -594,6 +644,15 @@ class DayZeroPolicy:
                                                    **settings})
         policy.limits.hold_seconds = 20.0 if top_up else 30.0
         return policy
+
+    @classmethod
+    def on_time(cls, costs: RouteCosts, peak_rates: dict[str, float], users_known: bool = True, waits: Waits | None = None, **settings: object) -> DayZeroPolicy:
+        """Pods for how long requests wait, without extra CPU for running pods (docs/NEW_IDEAS.md). The forecast and its misses are those of seeded().
+        users_known: False if nobody knows how many users to expect. Then only the shares in peak_rates count, and the plan begins with the crowd that fills one pod."""
+        if not users_known:
+            one = costs.demand(peak_rates) / costs.pod_cores
+            peak_rates = {r: v / max(one, 1e-9) for r, v in peak_rates.items()}
+        return cls.seeded(costs, peak_rates, top_up=False, trust=1.0, **{"misses": Misses(times=1.0), "waits": waits or Waits(), **settings})
 
     def cpu_now(self, now: float, rates: dict[str, float], waiting: dict[str, float], ready: int) -> float:
         """How many times its usual CPU each ready pod should have. rates: of the last few seconds. waiting: requests not yet answered."""
@@ -671,6 +730,8 @@ class DayZeroPolicy:
                 room = self.misses.room(now, seconds, users, self.crowd.soon, sum(plan.peak_rates.values()), lead)
                 plan = replace(plan, rise=room / lead)
         self._growth = growth
+        if self.waits:
+            return self._decide_by_waiting(now, rates, users, room * sum(plan.peak_rates.values()), current, full or drowning)
         demand = self.prices.demand(rates)
         if self._last_time is None:
             self._past = [(self.interval_seconds, dict(rates))]
@@ -712,6 +773,14 @@ class DayZeroPolicy:
         if self.check:
             decision.update(correction=self.check.correction, full=int(full))
         return decision
+
+    def _decide_by_waiting(self, now: float, rates: dict[str, float], users: float, miss: float, current: int, full: bool) -> dict[str, float | int]:
+        self._last_time, most = now, sum(self.plan.peak_rates.values())
+        likely, soon = (rates, self.crowd.soon) if users > 0 else (self.plan.peak_rates, 0.0)
+        pods = self.waits.pods(likely, soon, miss, most, self.prices, self.limits.n_max)
+        pods = max(pods, math.ceil(self.costs.pods_for_memory(rates, self.memory_fill) - 1e-9), min(current + 1, self.limits.n_max) if full else 0)
+        pods = self.limits.settle(now, 0.0, current, pods)
+        return {"demand_cores": self.prices.demand(rates), "pods": pods, "soon": round(soon, 2), "average_miss": round(miss, 3), "full": int(full)}
 
     @staticmethod
     def combine(cpu_pods: float, memory_pods: float) -> float:
