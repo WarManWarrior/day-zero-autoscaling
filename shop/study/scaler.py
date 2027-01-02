@@ -20,6 +20,10 @@ Both use the pilot's code from pilot/controllers. What differs from the pilot:
   gets CPU sooner and the forecast is a weighted average of simple guesses (docs/STRESS_AND_CLUMPS.md; these changes not yet run on a cluster). The newest method. Needs the same
   as elastic.
 - seeded_alone: seeded without the borrowed top-up. Keeps more room instead (3.5 times its average miss, from simulation, never tuned on a cluster).
+- on_time, on_time_blind, on_time_half, on_time_double: pods for how long requests would wait, without extra CPU for running pods (docs/NEW_IDEAS.md). `accept` in the costs
+  file: seconds users accept to wait for each kind of request. Blind: nobody knows how many users to expect, so of --peak-rates only the shares count. Half and double: told
+  half or twice the users in --peak-rates. Not yet run on a cluster.
+- on_time_now: on_time without its forecast: pods for the crowd that is there now. Shows what the forecast is worth.
 - top_up_only: gives running pods more CPU, by the same rule but without its forecast, and never changes their number. For an ordinary autoscaler beside it.
 - prophet: this service's CPU use, and its own CPU limit.
 """
@@ -33,13 +37,15 @@ import threading
 import time
 from pathlib import Path
 
-from day_zero import CostLearner, DayZeroController, DayZeroPolicy, FullPods, LaunchPlan, Misses, ReplicaLimits, RouteCosts, TopUp, cores
+from day_zero import CostLearner, DayZeroController, DayZeroPolicy, FullPods, LaunchPlan, Misses, ReplicaLimits, RouteCosts, TopUp, Waits, cores
 from prophet_scaler import POD_CORES, ProphetPolicy
 
 INTERVAL = 5.0
 SETTINGS = {"ours": {"fill": 0.75, "forecast": True, "chance": 2.0}, "reactive_costs": {"fill": 0.65, "forecast": False}}      # the pilot's
 STEADY = {"steady": {}, "steady_reactive": {"forecast": False}, 
           "relief": {"hold_startups": 0.0}, "relief_reactive": {"forecast": False, "hold_startups": 0.0}}
+ON_TIME = {"on_time": 1.0, "on_time_blind": None, "on_time_half": 0.5, "on_time_double": 2.0, "on_time_now": 1.0}       # users told / users in --peak-rates
+NEEDS_PEAK = "planned", "elastic", "seeded", "seeded_alone", "top_up_only", *ON_TIME
 HORIZON, TARGET = 15, 0.70
 
 
@@ -70,6 +76,11 @@ def cost_based(arm, service, costs, a, core, apps, metrics):
         misses = {"misses": Misses(times=a.target)} if a.target else {}
         policy = DayZeroPolicy.seeded(loaded, json.loads(a.peak_rates.read_text()), top_up=arm == "seeded", limits=limits,
                                       learner=CostLearner(whole=True), relief=FullPods(), **misses)
+    elif arm in ON_TIME:
+        peak = {r: v * (ON_TIME[arm] or 1.0) for r, v in json.loads(a.peak_rates.read_text()).items()}
+        now_only = {"room": 0.0, "spread": (0.0,), "busy_cost": 1.5} if arm == "on_time_now" else {}
+        waits = Waits(accept=costs.get("accept", {}), **{**now_only, **({"busy_cost": a.target} if a.target else {})})
+        policy = DayZeroPolicy.on_time(loaded, peak, users_known=ON_TIME[arm] is not None, waits=waits, limits=limits, learner=CostLearner(whole=True), relief=FullPods())
     elif arm in STEADY:
         relief = arm.startswith("relief")
         policy = DayZeroPolicy.steady(loaded, limits=limits, learner=CostLearner(low=1.0) if relief else CostLearner(),
@@ -114,16 +125,16 @@ def main():
     from kubernetes import client, config
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("arm", choices=[*SETTINGS, *STEADY, "planned", "elastic", "seeded", "seeded_alone", "top_up_only", "prophet"])
+    ap.add_argument("arm", choices=[*SETTINGS, *STEADY, *NEEDS_PEAK, "prophet"])
     ap.add_argument("--costs", type=Path, required=True)
     ap.add_argument("--max-pods", type=int, required=True)
     ap.add_argument("--metrics-url", required=True)
     ap.add_argument("--namespace", required=True)
     ap.add_argument("--front-door", required=True, help="for example r_storefront_")
-    ap.add_argument("--target", type=float, help="share of a pod to fill, instead of the usual one (for tuning). For planned and elastic: the plan's share. For seeded: how many times its average miss the forecast keeps free")
-    ap.add_argument("--peak-rates", type=Path, help="planned, elastic, seeded and top_up_only: {kind of request: how many per second to expect at the busiest moment}")
+    ap.add_argument("--target", type=float, help="share of a pod to fill, instead of the usual one (for tuning). For planned and elastic: the plan's share. For seeded: how many times its average miss the forecast keeps free. For on_time: how much more a request costs in a nearly full pod")
+    ap.add_argument("--peak-rates", type=Path, help="{kind of request: how many per second to expect at the busiest moment}")
     a = ap.parse_args()
-    if a.arm in ("planned", "elastic", "seeded", "seeded_alone", "top_up_only") and not a.peak_rates:
+    if a.arm in NEEDS_PEAK and not a.peak_rates:
         ap.error(f"{a.arm} needs --peak-rates")
     config.load_kube_config()
     logging.getLogger("cmdstanpy").setLevel(logging.WARNING)

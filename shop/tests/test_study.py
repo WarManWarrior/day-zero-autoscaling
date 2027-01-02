@@ -199,6 +199,22 @@ def test_seeded_and_the_top_up_beside_kubernetes(monkeypatch, tmp_path):
     assert least == {o["metadata"]["name"]: o["spec"]["minReplicaCount"] for o in study.scalers("hpa_rate_topup", costs)}
 
 
+def test_on_time_is_told_what_its_name_says(monkeypatch, tmp_path):
+    made = {}
+    monkeypatch.setattr(scaler, "DayZeroController", type("C", (), {"_http_get": None, "__init__": lambda s, policy, **kw: made.update(p=policy), "run": lambda s: None}))
+    (tmp_path / "peak.json").write_text(json.dumps(study.peak_rates()))
+    a = type("A", (), {"max_pods": 8, "target": 1.4, "metrics_url": "", "namespace": "n", "front_door": "r_", "peak_rates": tmp_path / "peak.json"})
+    costs, told = {**json.loads(study.COSTS.read_text())["storefront"], "accept": {"r_x": 5.0}}, {}
+    for arm in study.ON_TIME:
+        scaler.cost_based(arm, "storefront", costs, a, None, None, None)
+        told[arm] = sum(made["p"].plan.peak_rates.values())
+        assert made["p"].top_up is None and made["p"].learner and made["p"].relief
+        assert (made["p"].waits.room == 0) == (arm == "on_time_now")
+        assert made["p"].waits.busy_cost == 1.4 and made["p"].waits.accept == {"r_x": 5.0}
+    assert told["on_time_half"] == told["on_time"] / 2 and told["on_time_double"] == 2 * told["on_time"] and told["on_time_blind"] != told["on_time"]
+    assert study.NEEDS_PEAK == scaler.NEEDS_PEAK
+
+
 def test_slowdown_is_measured_against_the_costs_file_and_never_falls():
     import capacity
     costs = {"storefront": {"cpu_seconds": {"r_a": 0.02}, "pod_cores": 0.5}, "photos": {"cpu_seconds": {"r_b": 0.1}, "pod_cores": 0.5}}

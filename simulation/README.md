@@ -69,3 +69,6 @@ there, not the comparison, and no setting was changed afterwards. That command n
 wrong on average. Costs learned during the run were 5.1% wrong. The first prediction of each run, before anything was learned, isn't counted.
 
 `own_part.py` (2 January 2027): where a test could show what our own part adds beyond the CPU top-up, with the measured costs of the shop and Train Ticket. Output in `own-part.txt`; used by [`docs/OWN_PART.md`](../docs/OWN_PART.md).
+It belongs to the first version of that plan.
+
+`waits.py` (2 January 2027): single requests in the shop, Train Ticket and made-up applications, for the method without the CPU top-up ([`docs/NEW_IDEAS.md`](../docs/NEW_IDEAS.md)). `waits-try.txt`: launches used before. `waits.json`: 70 new ones, **now used up**. `waits-test.txt`, `.json`, `.png`: the final test. `waits-tickets.txt`: Train Ticket.

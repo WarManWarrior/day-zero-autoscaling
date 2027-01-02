@@ -33,7 +33,8 @@ ARMS, PATTERNS, USERS = ["ours", "reactive_costs", "hpa_rate", "hpa_cpu", "proph
 MAX_PODS, WINDOW, BIN = 8, 600, 5
 POOR_SHARE, POOR_LEAST = 0.05, 2                        # five seconds are poor if more than this share of one kind's requests was, and
 KINDS = "light", "login", "heavy"                       # at least two: one slow request among a few photos is chance
-NEEDS_PEAK = "planned", "elastic", "seeded", "seeded_alone", "top_up_only"         # autoscalers that are told how many users to expect
+ON_TIME = "on_time", "on_time_blind", "on_time_half", "on_time_double", "on_time_now"              # docs/NEW_IDEAS.md
+NEEDS_PEAK = "planned", "elastic", "seeded", "seeded_alone", "top_up_only", *ON_TIME        # autoscalers that are told how many users to expect
 HPA_CPU, HPA_RATE = 0.80, 0.75                          # shares of one pod: the pilot's tuned settings
 NODE, NETWORK = "k3d-pilot-server-0", "k3d-pilot"
 LOAD_CPUS, SCALER_CPUS = os.environ.get("LOAD_CPUS", "10-11"), os.environ.get("SCALER_CPUS", "12-13")      # apart: 12 Prophets are busy
@@ -243,10 +244,10 @@ def deploy():
 
 
 def start(arm, out, costs, setting=None):
-    if arm == "fixed":                      # enough for the peak at half load: shows what the shop does when nothing is short
+    if arm == "fixed":                      # enough for the peak at half load, or filled to `setting`: shows what the shop does when nothing is short
         for s, c in costs.items():
             peak = sum(share * c["cpu_seconds"][manifests.backend("storefront", p)] for p, share in path_shares().items()) * USERS / 3
-            kubectl("-n", "shop", "scale", f"deploy/{s}", f"--replicas={min(MAX_PODS, int(peak / (0.5 * c['pod_cores'])) + 1)}")
+            kubectl("-n", "shop", "scale", f"deploy/{s}", f"--replicas={min(MAX_PODS, int(peak / ((setting or 0.5) * c['pod_cores'])) + 1)}")
         for s in costs:
             kubectl("-n", "shop", "rollout", "status", f"deploy/{s}", "--timeout=300s")
     elif arm.startswith("hpa_"):
@@ -344,10 +345,12 @@ def one_run(out, arm, pattern, setting=None):
     if arm in ("elastic", "seeded") or arm.endswith("_topup"):
         # A pod of this shop is one Python process, which can't use more than one whole processor.
         costs = {s: {**c, "top_up": min(2.0, 1 / c["pod_cores"])} for s, c in costs.items()}
-    if arm in ("elastic", "seeded", "seeded_alone") or arm.endswith("_topup"):
+    if arm in ("elastic", "seeded", "seeded_alone", *ON_TIME) or arm.endswith("_topup"):
         if SLOWDOWN.exists():                           # how much more a request costs when more of the shop is running (capacity.py)
             slower = json.loads(SLOWDOWN.read_text())
             costs = {s: {**c, "cpu_factor": slower[s]["cpu_factor"]} for s, c in costs.items()}
+    if arm in ON_TIME:              # seconds after which a user counts as badly served (shop/load.js)
+        costs = {s: {**c, "accept": {r: 5.0 if r.endswith(("photo", "report")) else 1.0 for r in c["cpu_seconds"]}} for s, c in costs.items()}
     (out / "costs.json").write_text(json.dumps(costs))
     if arm in NEEDS_PEAK or arm.endswith(("_plan", "_topup")):
         (out / "peak.json").write_text(json.dumps(peak_rates()))
