@@ -148,6 +148,21 @@ def test_mark_of_the_practice_after_the_change():
     assert mark((0, 3000), (40, 3400), (14, 3000)) == "MARK MISSED"             # too easy to tell
 
 
+def test_practice_without_the_boost_chooses_fair_settings():
+    assert sorted(tune.on_time_jobs(0)) == sorted((a, v, p) for a, values in tune.ON_TIME.items() for v in values for p in (16, 17))
+    assert set(tune.ON_TIME) <= {"on_time", "hpa_rate", "hpa_cpu", "prophet"}
+
+    def choice(**ours):
+        found = {("on_time", 1.0): (12, 3900), ("on_time", 1.2): (8, 4200), ("hpa_rate", 0.5): (20, 4500), ("hpa_rate", 0.65): (30, 4100), ("hpa_cpu", 0.4): (25, 4300),
+                 ("prophet", 0.4): (40, 5000), **{("on_time", float(k[1:]) / 10): v for k, v in ours.items()}}
+        earlier = {("hpa_rate", 0.85): (60, 3700), ("prophet", 0.5): (65, 4100), ("seeded", 2.5): (5, 3800)}
+        return tune.on_time_choice(*({k: {16: (*v, 1), 17: (*v, 1)} for k, v in d.items()} for d in (found,)), [{k: {16: (*v, 1), 17: (*v, 1)} for k, v in earlier.items()}] * 2)
+    assert choice() == "GO ON with on_time at 1.2 against {'hpa_rate': 0.65, 'hpa_cpu': 0.4, 'prophet': 0.5}"
+    assert "at 1.0 against" in choice(_12=(16, 4200))           # 9 s less than Kubernetes by CPU isn't enough
+    assert choice(_12=(16, 4200), _10=(16, 3900)).startswith("DON'T")
+    assert choice(_12=(8, 4800), _10=(40, 3900)).startswith("DON'T")
+
+
 def test_no_means_while_a_run_is_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(tune, "run", lambda until, jobs: True)
     with pytest.raises(SystemExit, match="NO MEANS"):
