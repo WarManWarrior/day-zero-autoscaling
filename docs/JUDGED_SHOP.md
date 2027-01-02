@@ -1,5 +1,7 @@
 # Judged runs of the newest method on the shop: design and success rule
 
+**Done on 1 and 2 January 2027. Verdict: PASS, mostly thanks to the borrowed CPU top-up** ([results](../pilot/results/judged-shop/README.md)). The text below is the design as it stood before the runs.
+
 Application: the 12-service e-commerce shop (`shop/`), first launch, up to 600 users. **Written on 1 January 2027 before any judged run, and before the traffic was downloaded.** Nothing runs until the owner gives a start time.
 
 **Question:** when an application is launched with no traffic history, does our autoscaler give clearly less poor service than what people can use today, without costing much more CPU?

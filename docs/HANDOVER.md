@@ -1,6 +1,6 @@
 # Handover
 
-What someone needs to take this project over. Last updated 31 December 2026 (India time).
+What someone needs to take this project over. Last updated 2 January 2027 (India time).
 
 ## In short
 Autoscalers that forecast need a service's history. A new service has none, and a release that makes requests costlier
@@ -10,7 +10,10 @@ autoscaler work well from the first minutes.
 The base paper is Ahmad et al., *Journal of Systems & Software* 225 (2025) 112390,
 [doi 10.1016/j.jss.2025.112390](https://doi.org/10.1016/j.jss.2025.112390).
 
-**State:** the pilot is finished and failed its rule. Our method clearly won at first launch (9.8 s short of capacity, against 49.8 s
+**State:** the newest method **passed** its judged test on the 12-service shop (90 runs, 1 and 2 January 2027): 5 s of poor service in ten minutes against 60 s for Prophet, the best competitor, with 18% less CPU. Most of that comes with the borrowed CPU top-up. Kubernetes by request rate with the same top-up is level with ours, and ours without it is worse than Prophet
+([results](../pilot/results/judged-shop/README.md), [design](JUDGED_SHOP.md)). Two earlier tests, described next, failed.
+
+The pilot is finished and failed its rule. Our method clearly won at first launch (9.8 s short of capacity, against 49.8 s
 for the best competitor) and lost after the costlier release (423 s against 41.6 s), where it ran one pod too few. This was
 predicted beforehand. [`RESULTS.md`](RESULTS.md) has the numbers, checks and limits. The second round's design and code are ready, and nothing has been run.
 
@@ -26,9 +29,9 @@ The newest version is `DayZeroPolicy.seeded` ([`NOVELTY.md`](NOVELTY.md)), after
 traffic (more users, the real mix, its own misses). The CPU top-up of `elastic` ([`METHOD_SEARCH.md`](METHOD_SEARCH.md), needs Kubernetes 1.35) stays as a borrowed, credited helper; `top_up=False` switches it off. Only simulated: without the
 top-up it failed its test, with it it passed on all six sets. A [third test](SLOWDOWN.md) with users who wait and pods that slow each other down passed in all 18 cases, but showed three limits: a wrong number of expected users still breaks the
 rule when pods start slowly; Kubernetes given our launch pods and top-up is level or better when the whole machine slows down or pods take 40 s to start; and the request weights save only about 2% CPU. So in simulation the contribution is the preparation before launch. On the shop our launch pods are one per service, the same as plain Kubernetes, so the cluster hasn't tested that; there the borrowed top-up does most of the work.
-Twelve practice runs on the shop followed ([outcome](../pilot/results/shop-practice-runs/README.md), [plan](PRACTICE_RUNS.md)): 21 s of poor service against 54 s for Kubernetes by request rate and 28 s for Prophet, so the pass mark was missed. Twelve more [beside Prophet](PRACTICE_PROPHET.md) on new patterns met it: no poor service against 41 s for Prophet and 36 s for Kubernetes by request rate, with 6% less and 6% more CPU ([outcome](../pilot/results/shop-prophet-runs/README.md)). They don't show how much of that is the borrowed CPU top-up. Next: the [judged runs](JUDGED_SHOP.md) (`shop/study/judged.py`), when the owner gives a start time. [`LITERATURE_SEARCH.md`](LITERATURE_SEARCH.md) has the systematic search. Older versions (`planned`, `elastic`) stay in the code, unused.
+Twelve practice runs on the shop followed ([outcome](../pilot/results/shop-practice-runs/README.md), [plan](PRACTICE_RUNS.md)): 21 s of poor service against 54 s for Kubernetes by request rate and 28 s for Prophet, so the pass mark was missed. Twelve more [beside Prophet](PRACTICE_PROPHET.md) on new patterns met it: no poor service against 41 s for Prophet and 36 s for Kubernetes by request rate, with 6% less and 6% more CPU ([outcome](../pilot/results/shop-prophet-runs/README.md)). They don't show how much of that is the borrowed CPU top-up. The [judged runs](JUDGED_SHOP.md) came later. [`LITERATURE_SEARCH.md`](LITERATURE_SEARCH.md) has the systematic search. Older versions (`planned`, `elastic`) stay in the code, unused.
 
-**Changed on 1 January 2027** ([STRESS_AND_CLUMPS.md](STRESS_AND_CLUMPS.md)): waiting requests get CPU sooner, the trend became a weighted average of simple guesses, spare room is 2.5 times the average miss, and cost learning no longer adds up noise. Live machine stress was tried and left out. [New practice runs](../pilot/results/shop-again-runs/README.md) the same day met their [pass mark](PRACTICE_AGAIN.md): 5 s of poor service against 61 s for Kubernetes by request rate and 65 s for Prophet, with 4.5% more and 10% less CPU. So the next step is the judged runs, when the owner says so.
+**Changed on 1 January 2027** ([STRESS_AND_CLUMPS.md](STRESS_AND_CLUMPS.md)): waiting requests get CPU sooner, the trend became a weighted average of simple guesses, spare room is 2.5 times the average miss, and cost learning no longer adds up noise. Live machine stress was tried and left out. [New practice runs](../pilot/results/shop-again-runs/README.md) the same day met their [pass mark](PRACTICE_AGAIN.md): 5 s of poor service against 61 s for Kubernetes by request rate and 65 s for Prophet, with 4.5% more and 10% less CPU. The judged runs followed on 1 and 2 January and passed. Still open: what our own part adds beyond the top-up. That needs an application whose launch needs more than one pod of a service, or whose pods start slowly, such as Train Ticket.
 
 ## Where things are
 | Path | Contents |
@@ -49,6 +52,7 @@ Twelve practice runs on the shop followed ([outcome](../pilot/results/shop-pract
 | `docs/NOVELTY.md`, `docs/LITERATURE_SEARCH.md` | What is new, what may be claimed, and the search behind it |
 | `docs/SLOWDOWN.md` | The newest version of the method: what was questioned, what changed, its simulated test |
 | `docs/STRESS_AND_CLUMPS.md`, `docs/PRACTICE_AGAIN.md` | The changes of 1 January with their simulated test, and the practice runs they need |
+| `docs/JUDGED_SHOP.md`, `shop/study/judged.py`, `judged_plot.py` | The judged runs of 1 and 2 January: design and rule, program, graphs. Results in `pilot/results/judged-shop/`, raw data in `shop/study/judged/` |
 | `docs/PRACTICE_RUNS.md`, `shop/study/capacity.py` | Laptop session of 31 December: plan, pass mark and the measuring program |
 | `docs/SECOND_APP.md`, `second-app/` | The second application, Train Ticket: why, whether it fits, and a script to try it |
 | `prior/` | Earlier simulations. Not evidence |
